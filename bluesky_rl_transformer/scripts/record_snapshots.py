@@ -47,8 +47,9 @@ def _xy(lat, lon, c):
     return (np.asarray(lon) - c[1]) * 111.32 * np.cos(np.deg2rad(c[0])), (np.asarray(lat) - c[0]) * 110.57
 
 
-def fly(model, kind, seed, mask, max_steps=400, n_agents=10):
-    """One flight of one model. Returns (scenario, frames, metric rows by agent, controlled ids)."""
+def fly(model, kind, seed, mask, max_steps=400, n_agents=10, skip=0):
+    """One flight of one model. Returns (scenario, frames, metric rows by agent, controlled ids).
+    skip > 0 (2026-11-23): fly episode `skip` of the stream of `seed` (as scripts.competition_eval), not episode 0."""
     from scripts.competition_eval import _load_member
     import bluesky as bs
     _, fn, rew, lidar, history, c = _load_member(model, "cpu")
@@ -84,7 +85,10 @@ def fly(model, kind, seed, mask, max_steps=400, n_agents=10):
         cur["route"].clear()
 
     with contextlib.redirect_stdout(io.StringIO()):
-        rows, _, _ = rollout_episode(env, fn, seed, lidar, history, max_steps=max_steps, on_step=on_step)
+        for j in range(skip):                                    # move the stream to episode `skip`, no flight
+            env.env.reset(seed=seed if j == 0 else None)
+        rows, _, _ = rollout_episode(env, fn, seed if skip == 0 else None, lidar, history, max_steps=max_steps,
+                                     on_step=on_step)
     t0 = frames[0]["t"] if frames else 0.0                       # BlueSky keeps one clock per process
     for f in frames:
         f["t"] -= t0
