@@ -66,6 +66,12 @@ def _job(job):
                 raise ValueError(f"ensemble: {opts['ensemble']} has another action mapping than {model}")
             fn = EnsembleFn([(policy_fn, lidar, history), (second[1], second[3], second[4])],
                             mode=opts["ensemble_mode"], switch_km=opts["switch_km"])
+        if opts.get("learned_shield"):                       # report row 7 (2026-11-25, rl_tf/aux_shield.py)
+            from rl_tf.aux_shield import LearnedShieldFn, load_aux
+            fn = LearnedShieldFn(policy, load_aux(model, policy, lidar, device), device, **opts["learned_shield"])
+        if opts.get("viol_shield"):                          # search shield with the violation heads (2026-11-26)
+            from rl_tf.aux_shield import ViolShieldFn, load_aux
+            fn = ViolShieldFn(policy, load_aux(model, policy, lidar, device, need="viol"), device, **opts["viol_shield"])
         if plan is not None:
             from rl_tf.world_model import load_world_model, same_weights, Planner, PlannerFn
             wm, _ = load_world_model(plan["world_model"], device)
@@ -83,6 +89,22 @@ def _job(job):
         env = FlightEnv("single" if kind == "sa" else "multi", N_AGENTS_MA, env_kw=env_kw,
                         zone_margin_km=opts.get("zone_margin_km", 0.0), v2=v2, **rew)
         env.extra_info = True                                # start geometry in the rows (2026-11-21), not scored
+        if opts.get("jepa_tie"):                             # risk table for the shield (2026-11-26, H3 arm d)
+            from rl_tf.aux_shield import RiskTableFn, load_aux
+            jt = opts["jepa_tie"]
+            if jt["model"] in (None, "", "self"):
+                pol_r = policy
+                aux_r = load_aux(model, policy, lidar, device, need="viol")
+            else:                                            # the heads (and their encoder) of another model file
+                pol_r, _, _, lidar_r, hist_r, _ = _load_member(jt["model"], device)
+                if hist_r != history or (lidar_r.n_rays, lidar_r.ac_tokens) != (lidar.n_rays, lidar.ac_tokens):
+                    raise ValueError(f"--jepa-tie-model {jt['model']}: other observation than {model}")
+                aux_r = load_aux(jt["model"], pol_r, lidar_r, device, need="viol")
+            fn = RiskTableFn(pol_r, aux_r, env, fn, device, horizons=jt["horizons"], kinds=jt["kinds"], prog=jt["prog"])
+        if opts.get("trap_prio"):                            # trap forecast for the shield (2026-11-25, rl_tf/aux_shield.py)
+            from rl_tf.aux_shield import TrapPrioFn, load_aux
+            fn = TrapPrioFn(policy, load_aux(model, policy, lidar, device, need="trap"), env, fn, device,
+                            horizon=opts["trap_prio"])
         for i in range(a):                                   # move the random stream to episode a, no flight
             env.env.reset(seed=seed if i == 0 else None)
         rows = []
@@ -223,6 +245,31 @@ def main(argv=None):
                    help="mean: mean action of the two models; zone: the second model near a restricted area.")
     p.add_argument("--switch-km", type=float, default=20.0,
                    help="Mode zone: the second model flies when an area edge is within this distance (km).")
+    # learned shield (2026-11-25, rl_tf/aux_shield.py): the feature predictor of the training as a test-time filter
+    p.add_argument("--learned-shield", type=int, default=0, help="1: filter the policy action with the predictor.")
+    p.add_argument("--viol-shield", type=int, default=0,
+                   help="1: search shield with the violation heads of the policy file (rl_tf/aux_shield.ViolShieldFn).")
+    p.add_argument("--vs-threshold", type=float, default=0.5, help="A candidate heading is blocked at this probability.")
+    p.add_argument("--vs-offsets", default="0.125,0.25,0.375,0.5,0.75,1.0", help="Heading offsets in action units.")
+    p.add_argument("--vs-horizons", default="", help="Horizons in use (comma list; default: all trained ones).")
+    p.add_argument("--vs-kinds", default="1,1,1", help="Weights of loss of separation, area entry, sector exit (0 = not used).")
+    p.add_argument("--jepa-tie", type=int, default=0,
+                   help="1: give the shield the risk table of the violation heads (rl_tf/aux_shield.RiskTableFn); use "
+                        "with --mask-jepa-tie T.")
+    p.add_argument("--jepa-tie-model", default="self", help="Model file with the violation heads (default: --model).")
+    p.add_argument("--jt-horizons", default="6,12", help="Horizons of the risk table (trained horizons).")
+    p.add_argument("--jt-kinds", default="1,1,1", help="Weights of loss of separation, area entry, sector exit.")
+    p.add_argument("--jt-prog", type=float, default=0.0, help="Weight of the no-progress head in the risk table (0 = not used).")
+    p.add_argument("--trap-prio", type=int, default=0,
+                   help="> 0: horizon (decisions) of the trap forecast that the policy file gives to the shield for "
+                        "--mask-trap-prio 1 (the model needs the trap predictor, --aux-trap-coef in training).")
+    p.add_argument("--ls-horizon", type=int, default=1, help="Prediction horizon in decisions (a trained horizon).")
+    p.add_argument("--ls-offsets", default="0.25,0.5,0.75,1.0", help="Heading offsets in action units (both signs).")
+    p.add_argument("--ls-threshold", type=float, default=0.0, help="Predicted risk of the policy action that starts the test.")
+    p.add_argument("--ls-turn-cost", type=float, default=0.0, help="Score per action unit of offset.")
+    p.add_argument("--ls-min-gain", type=float, default=0.01, help="Least drop of the score that changes the action.")
+    p.add_argument("--ls-margin-nm", type=float, default=None, help="Risk margin (default: that of the training).")
+    p.add_argument("--ls-horizon-s", type=float, default=None, help="Risk time horizon (default: that of the training).")
     add_mask_args(p, from_checkpoint=True)               # heading mask (2026-11-21)
     add_wandb_args(p)
     args = p.parse_args(argv)
@@ -244,6 +291,23 @@ def main(argv=None):
     mo = mask_overrides(args)
     opts = {"env_kw": env_kw, "zone_margin_km": args.zone_margin_km, "ensemble": args.ensemble,
             "ensemble_mode": args.ensemble_mode, "switch_km": args.switch_km, "mask": mo}
+    ls = None
+    if args.learned_shield:
+        ls = {"horizon": args.ls_horizon, "offsets": [float(x) for x in args.ls_offsets.split(",")],
+              "threshold": args.ls_threshold, "turn_cost": args.ls_turn_cost, "min_gain": args.ls_min_gain,
+              "margin_nm": args.ls_margin_nm, "horizon_s": args.ls_horizon_s}
+        if args.ensemble or args.plan_level is not None:
+            p.error("the learned shield does not combine with the ensemble or the planner")
+        opts["learned_shield"] = ls
+    if args.trap_prio:
+        opts["trap_prio"] = int(args.trap_prio)
+    if args.jepa_tie:
+        opts["jepa_tie"] = {"model": args.jepa_tie_model, "horizons": [int(x) for x in args.jt_horizons.split(",")],
+                            "kinds": [float(x) for x in args.jt_kinds.split(",")], "prog": args.jt_prog}
+    if args.viol_shield:
+        opts["viol_shield"] = {"threshold": args.vs_threshold, "offsets": [float(x) for x in args.vs_offsets.split(",")],
+                               "horizons": [int(x) for x in args.vs_horizons.split(",")] if args.vs_horizons else None,
+                               "kinds": [float(x) for x in args.vs_kinds.split(",")]}
     if plan and (env_kw or args.zone_margin_km > 0 or args.ensemble or mo):
         p.error("the planner does not combine with the test-time options")
     tags = "".join(t for t in [
@@ -253,6 +317,9 @@ def main(argv=None):
         f"_zm{args.zone_margin_km:g}" if args.zone_margin_km > 0 else "",
         f"_ens{args.ensemble_mode}_{Path(args.ensemble).stem}" if args.ensemble else "",
         f"{args.switch_km:g}" if args.ensemble and args.ensemble_mode == "zone" else "",
+        f"_ls{args.ls_horizon}" if ls else "",
+        f"_tp{args.trap_prio}" if args.trap_prio else "",
+        f"_vs{args.vs_threshold:g}" if args.viol_shield else "",
         f"_mask{mo['heading_mask']}" if "heading_mask" in mo else "",
         f"_md{mo['mask_dist_km']:g}" if "mask_dist_km" in mo else "",
         f"_ms{mo['mask_step_deg']:g}" if "mask_step_deg" in mo else "",
@@ -324,6 +391,28 @@ def main(argv=None):
         print(f"heading mask {hm}: projected {ms['projected']} of {ms['decisions']} decisions "
               f"({100 * ms['projected_share']:.1f} %), mean projection {ms['mean_projection_deg']:.1f} deg, "
               f"all-blocked fallbacks {ms['fallbacks']}")
+    lst = None
+    if ls:                                             # each row of one episode carries the counts of that episode
+        ep = {r["episode_index"]: r for r in rows}
+        d, o, ch = (sum(r.get(k, 0) for r in ep.values()) for k in ("ls_decisions", "ls_over_threshold", "ls_changed"))
+        lst = {"decisions": int(d), "over_threshold": int(o), "changed": int(ch), "changed_share": ch / max(d, 1),
+               "mean_offset": sum(r.get("ls_mean_offset", 0.0) * r.get("ls_changed", 0) for r in ep.values()) / max(ch, 1),
+               "risk_policy": sum(r.get("ls_risk_policy", 0.0) * r.get("ls_decisions", 0) for r in ep.values()) / max(d, 1),
+               "risk_chosen": sum(r.get("ls_risk_chosen", 0.0) * r.get("ls_decisions", 0) for r in ep.values()) / max(d, 1)}
+        print(f"learned shield {ls}: changed {lst['changed']} of {lst['decisions']} decisions "
+              f"({100 * lst['changed_share']:.1f} %), mean offset {lst['mean_offset']:.2f}, predicted risk "
+              f"{lst['risk_policy']:.4f} -> {lst['risk_chosen']:.4f}")
+    vst = None
+    if args.viol_shield:                               # each row of one episode carries the counts of that episode
+        ep = {r["episode_index"]: r for r in rows}
+        tot = {k: sum(r.get(k, 0) for r in ep.values()) for k in ("vs_decisions", "vs_policy_blocked", "vs_changed", "vs_all_blocked")}
+        d_ = max(tot["vs_decisions"], 1)
+        vst = {"decisions": int(tot["vs_decisions"]), "policy_blocked_share": tot["vs_policy_blocked"] / d_,
+               "changed_share": tot["vs_changed"] / d_, "all_blocked_share": tot["vs_all_blocked"] / d_,
+               "mean_offset": sum(r.get("vs_mean_offset", 0.0) * r.get("vs_changed", 0) for r in ep.values()) / max(tot["vs_changed"], 1)}
+        print(f"search shield {opts['viol_shield']}: policy action blocked in {100 * vst['policy_blocked_share']:.1f} % of the "
+              f"decisions, changed {100 * vst['changed_share']:.1f} %, all candidates blocked {100 * vst['all_blocked_share']:.2f} %, "
+              f"mean offset {vst['mean_offset']:.2f}")
     if plan:
         ps = plan_stats(rows)
         print(f"planner level {plan['level']}: searched in {ps['searched']} of {ps['decisions']} decisions "
@@ -335,7 +424,7 @@ def main(argv=None):
         "fly_straight": {k: straight[k] for k in ["mean", "std", "n_flights", "n_flights_start_in_intrusion"]
                          if k in straight}, "table": {"columns": cols, "rows": table},
         "start_intrusion": start, "wall_seconds": wall, "plan": plan, "test_time": opts,
-        "plan_stats": plan_stats(rows) if plan else None, "heading_mask": hm, "mask_stats": ms, "rows": rows})
+        "plan_stats": plan_stats(rows) if plan else None, "heading_mask": hm, "mask_stats": ms, "learned_shield_stats": lst, "viol_shield_stats": vst, "rows": rows})
     if wb is not None:
         wb.summary.update({f"competition/{k}_{s}": v for s, d in [("mean", mean), ("std", std)] for k, v in d.items()})
         wb.summary.update({"competition/episodes": args.episodes, "competition/seed": args.seed})

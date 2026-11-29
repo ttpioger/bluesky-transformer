@@ -176,6 +176,13 @@ class LidarTransformerEncoder(nn.Module):
         x = self.blocks(x, src_key_padding_mask=pad)
         return self.dense(torch.cat([self.norm(x[:, 0]), s], dim=1))
 
+    def forward_tokens(self, state, lidar):
+        """forward plus the output of each token [B, T, d] from the same pass (world-model loss, 2026-11-25).
+        Needs the token inputs (extra) or the read-out token; the features are those of forward."""
+        x, pad, s = self.embed(state, lidar)
+        x = self.norm(self.blocks(x, src_key_padding_mask=pad))
+        return self.dense(torch.cat([x[:, 0], s], dim=1)), x
+
     def token_outputs(self, state, lidar, hide=None):
         """Output of each token after the blocks and the last norm [B, T, d], and the empty-row mask [B, T].
         hide [B, T] bool: no token attends to these tokens (they are out of the context; masked JEPA)."""
@@ -284,6 +291,18 @@ class Policy(nn.Module):
         mean = self.actor(f)
         std = self.log_std.clamp(-20.0, 2.0).exp().expand_as(mean)     # clamp of the reference
         return Normal(mean, std), self.critic(f), f
+
+    def forward_tokens(self, state, lidar):
+        """forward_feats plus the token outputs [B, N, T, d] of the same encoder pass (world-model loss, 2026-11-25).
+        Continuous action head only."""
+        if self.heading_bins:
+            raise ValueError("the world-model loss needs the continuous action head (--heading-bins 0)")
+        b, n = state.shape[:2]
+        f, tok = self.encoder.forward_tokens(state.reshape(b * n, -1), lidar.reshape(b * n, *lidar.shape[2:]))
+        f, tok = f.reshape(b, n, -1), tok.reshape(b, n, *tok.shape[1:])
+        mean = self.actor(f)
+        std = self.log_std.clamp(-20.0, 2.0).exp().expand_as(mean)
+        return Normal(mean, std), self.critic(f), f, tok
 
     @torch.no_grad()
     def act(self, state, lidar, deterministic=False, return_feats=False, return_dist=False):
