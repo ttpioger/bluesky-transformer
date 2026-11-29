@@ -1,4 +1,4 @@
-# Report summary: final designs, results and studies (2026-11-29)
+# Report summary: final designs, results and studies (2026-11-29, update 23:55)
 
 This file collects the results for the report. All numbers come from job outputs (job IDs given).
 Seed rules: tuning on seeds 13 / 17 (and 101-109 for SA), choice on seeds 7 / 11, seed 42 for the table only,
@@ -8,7 +8,7 @@ Only paired differences inside one job (one node) count: the CPU type changes ev
 Branches:
 - `final-sa`: code of the SA final design (`FINAL_SA.md` holds the flag line).
 - `final-ma`: code of the MA final design + JEPA study code (`FINAL_MA.md` holds the flag line).
-- `report-material` (this branch): `report/` only.
+- `report` (this branch): `report/` only, all tables and results. `report-material` is the older copy.
 
 ## 1. Final designs
 
@@ -19,9 +19,11 @@ The MA track uses the SA model with no MA training.
 | Track | Shield set | Seed 42: clean % / goal % / intr / area / sector / time s | Placement (unofficial board) |
 |---|---|---|---|
 | SA | SNga4sgx + I1 (`--mask-trap-rules 6 --mask-trap-los-nm 5.2`) | 88.9 / 100.0 / 0.127 / 0.010 / 0.000 / 1007 (job 195769) | 5 of 10 |
-| MA | L5OB_N52_T52 | 99.23 / 99.86 / 0.0000 / 0.0075 / 0.0006 / 986 (job 193942) | 5 of 8 |
+| MA | GRAB_s10p6_k15 = L5OB_N52_T52 + goal rescue (`--mask-area-goal 2 --mask-cross-share 1.0 --mask-cross-persist 6 --mask-rescue 1.5`) | 99.27 / 100.00 / 0.0000 / 0.0100 / 0.0006 / 983 (job 214336) | 5 of 8 |
 
 Choice rank set by the user: intrusions > goal 100 % > sector exits 0 > clean > area > time.
+Under this rank: SA 6 of 10, MA 3 of 8 (see `LEADERBOARD.md`).
+Previous MA final L5OB_N52_T52 (seed 42, job 193942): 99.23 / 99.86 / 0.0000 / 0.0075 / 0.0006 / 986; same job as 214336: 99.27 / 99.85 / 0.0000 / 0.0068 / 0.0007 / 985.
 
 ## 2. MA: path to 0 intrusions
 
@@ -32,7 +34,7 @@ Intrusion flights (sum of two seeds, 20 000 flights per seed and line, paired pe
 | Previous final set | 56 (jobs 191882/3) | 43 (192734/5) |
 | + trap fallback distance L5 + orbit breaker OB6GSD_c30 (L5OB) | 30 | 24 |
 | + near-traffic floor 5.2 / 5.03 NM (N52) | 14 | 8 |
-| + trap distance 5.2 NM (T52) = FINAL | 0 (191961/2) | 2 (194284/5, gpu35) / 0 (192734/5, gpu25) |
+| + trap distance 5.2 NM (T52) | 0 (191961/2) | 2 (194284/5, gpu35) / 0 (192734/5, gpu25) |
 
 Seeds 7 / 11 (192734 / 192735), final vs previous final: intr flights -0.85 and -1.30 per 1000 (both significant),
 clean +0.07 (ns) and +0.15 (sig), goal misses 54 against 88.
@@ -56,7 +58,9 @@ Rejected MA options (paired, seeds 7 / 11 unless noted):
 | Sector rules with L5 only (13 / 17) | sector -70-85 %; intr +12 flights on 17 (sig) | adds intrusions |
 | P3, larger margins / horizon | more intrusions | rejected earlier |
 
-Remaining gap to the top three (seed 42): mainly area entries (0.0075 against 0.0056-0.0065).
+Last step: + goal rescue (GRAB_s10p6_k15) = FINAL. Intrusion flights stay 0 on 13 / 17 / 7 / 11 / 42; goal misses fall from 22-38 to 1-8 per 20 000 flights. See `GOAL_RESCUE.md`.
+
+Remaining gap to the top two (seed 42): sector exits (0.0006 against 0.0000) and area entries (0.0100 against 0.0056).
 Each remaining trap choice is a trade (area entry, sector exit or LoS); a gain needs fewer traps (a cause 80 s or more earlier).
 
 ## 3. SA: final choice
@@ -104,12 +108,16 @@ Not done: the per-heading outcome model on this data; the intent-conditioned JEP
 
 - The shield does most of the work: policy alone 84.6 % clean (SA), 96.4 % (MA).
 - Each trap choice is a trade between area entry, sector exit and LoS; no order of these gains clean.
-- Gap to the board top is area entries (SA about 0.010 against 0.003; MA 0.0075 against 0.0056-0.0065).
+- Gap to the board top is area entries (SA about 0.010 against 0.003; MA 0.0100 against 0.0056-0.0064). The goal rescue adds area entries.
 - Gains found on tuning seeds can be selection noise (SA P2 + P7: -8 on tuning, nothing on 7 / 11).
 - Node effect: the same set gives other event counts on another CPU type (MA seed 7: 0 or 2 intrusion flights).
-- MA goal is not 100 %: misses come from the route planner (long routes, margin list).
+- MA goal misses come from the route planner (long routes, margin list). The goal rescue removes most of them (1 miss per 20 000 flights on seeds 7 / 11; 0 on seed 42).
 - 0 intrusions on every seed and node is not sure.
 
 ## 6. Three-seed tables (seeds 7 / 11 / 42, 1000 episodes per seed)
 
 See `THREE_SEED_TABLES.md` (built with `tools/final_tables.py`).
+
+## 7. Goal rescue (MA)
+
+See `GOAL_RESCUE.md`.
