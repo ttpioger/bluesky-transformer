@@ -739,9 +739,12 @@ def viable(geo, target_rel_deg, speed_ms, turn_rate_dps, intr, via_s, dist_km, s
             t = s_ * VIA_STEP_S + ARC_DT_S * np.arange(1, P + 1)
             sel = ARC_DT_S * np.arange(1, P + 1) <= intr["horizon_s"]
             other = pos_i[None, :, :] + vel_i[None, :, :] * t[sel][:, None, None] / 1000.0   # [P', M, 2]
-            dd = np.linalg.norm(q[:, sel][:, :, None, :] - other[None], axis=-1)              # [A K, P', M]
+            # Speed (2026-11-26): squared distance, min, then one sqrt. Same values as np.linalg.norm (numpy 2.2:
+            # sqrt(x*x + y*y)), and sqrt is monotonic, so min(sqrt(d2)) == sqrt(min(d2)) exactly.
+            df = q[:, sel][:, :, None, :] - other[None]                                         # [A K, P', M, 2]
+            dd = df[..., 0] * df[..., 0] + df[..., 1] * df[..., 1]
             dd = np.where(capd[:, sel][:, :, None], np.inf, dd)
-            ok &= dd.min(axis=(1, 2)) >= intr["sep_km"]
+            ok &= np.sqrt(dd.min(axis=(1, 2))) >= intr["sep_km"]
         ok = ok.reshape(A, K)
         j = ok.argmax(axis=1)                              # the first free heading in the order 0, +s, -s, ..
         none = ~ok.any(axis=1)
