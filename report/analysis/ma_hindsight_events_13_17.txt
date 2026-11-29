@@ -1,0 +1,391 @@
+files 80, seeds [13, 17], episodes 4000, flights 40000: goal misses 70, intr flights 18, area flights 251, sector flights 35 | fork mismatch steps 0 | candidate set = final set + {'mask_shadow': 0, 'mask_free_n': 0, 'mask_mode': 'arc', 'mask_intruders': 1, 'mask_dist_km': 9.6, 'mask_fb2': 1, 'mask_route': 1, 'mask_route_km': 5.0, 'mask_route_obs': 2, 'mask_route_progress': 1, 'mask_pref_nm': 7.0, 'mask_pref_req': 1, 'mask_intent': 2, 'mask_area_goal': 1, 'mask_margin_km': 0.5, 'mask_route_budget': 0.8, 'mask_route_guard': 2, 'mask_deadend_km': 25, 'mask_tight': 2, 'mask_route_oneway_km': 30, 'mask_goal_slow': 1, 'mask_oneway_orbit': 1, 'mask_trap_rules': 2, 'mask_trap_los_nm': 5, 'mask_orbit_break': 6, 'mask_orbit_hold': 12, 'mask_orbit_guard': 1, 'mask_orbit_sticky': 1, 'mask_orbit_deadline': 0.8, 'mask_orbit_clear_km': 30}
+
+class      |   intr |   area | sector    (events: intr = pairs)
+free       |      9 |     52 |     31
+speed      |      0 |     22 |      3
+blocked    |      0 |     10 |      1
+trade      |      0 |      4 |      0
+none       |      0 |     22 |      0
+none, start|      0 |    141 |      0
+not tested |      0 |      0 |      0
+total      |      9 |    251 |     35
+intr: smallest lead with a clean escape: L<=2: 7, L<=4: 9, L<=8: 9, L<=16: 9, L<=32: 9 of 9 events
+area: smallest lead with a clean escape: L<=2: 0, L<=4: 20, L<=8: 20, L<=16: 84, L<=32: 84 of 251 events
+sector: smallest lead with a clean escape: L<=2: 12, L<=4: 16, L<=8: 30, L<=16: 33, L<=32: 35 of 35 events
+intr tags (events with the tag; an event can have several): trap 2, shield 9, ref 2, policy 9, speed 2, start 0, no tag 0 of 9
+intr class x tag: free: trap 2, shield 9, ref 2, policy 9, speed 2, start 0
+
+goal misses 70 (route off at the end: 2; goal inside an area: 1; with another event of the same flight: 10)
+  option set RL6H     : goal reached in 48 of 70; of these with no more events in the episode 25; other flights of the episode that lose the goal 11
+  option set OBD      : goal reached in 0 of 70; of these with no more events in the episode 0; other flights of the episode that lose the goal 0
+  option set RL6H_OBD : goal reached in 48 of 70; of these with no more events in the episode 25; other flights of the episode that lose the goal 11
+  option set GUARD0   : goal reached in 12 of 70; of these with no more events in the episode 11; other flights of the episode that lose the goal 9
+  goal reached by at least one option set: 51 of 70
+
+events: seed ep kind aircraft step/decisions class late..early lead | tags | pair distance at start NM | route off | best
+  13    3 area   KL009   0/134 none, start None..None | -                        |        | 0 | 
+  13   24 area   KL001  69/189 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax2
+  13   24 area   KL005 111/189 blocked      16..  16 | -                        |        | 0 | blocked: L16ax7
+  13   24 area   KL0010   0/189 none, start None..None | -                        |        | 0 | 
+  13  126 area   KL0010 127/133 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax2; blocked: L16ax3
+  13  137 area   KL0010  57/114 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax1; blocked: L16ax2
+  13  183 area   KL0010   0/113 none, start None..None | -                        |        | 0 | 
+  13  187 area   KL0010 115/269 none       None..None | -                        |        | 0 | 
+  13  188 area   KL009   0/212 none, start None..None | -                        |        | 0 | 
+  13  191 area   KL009   0/187 none, start None..None | -                        |        | 0 | 
+  13  208 area   KL006   0/236 none, start None..None | -                        |        | 0 | 
+  13  208 area   KL009   0/236 none, start None..None | -                        |        | 0 | 
+  13  208 area   KL0010 139/236 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax5; blocked: L16ax8
+  13  256 area   KL004   0/245 none, start None..None | -                        |        | 0 | 
+  13  257 area   KL0010   0/189 none, start None..None | -                        |        | 0 | 
+  13  273 area   KL007  61/283 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax4; blocked: L16ax7
+  13  291 area   KL004 177/286 none       None..None | -                        |        | 0 | 
+  13  291 area   KL0010  92/286 none       None..None | -                        |        | 0 | 
+  13  292 area   KL006  69/253 free          4..  16 | -                        |        | 0 | free: L16ax7; speed: L16ax13; blocked: L16ax20,L4ax9
+  13  324 area   KL004  71/161 free          4..  16 | -                        |        | 0 | free: L16ax6; speed: L16ax11; blocked: L16ax23,L4ax15
+  13  329 area   KL005  48/126 blocked      16..  16 | -                        |        | 0 | blocked: L16ax15
+  13  343 area   KL007  78/153 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax5; blocked: L16ax13
+  13  383 area   KL002 142/299 free         16..  16 | -                        |        | 1 | free: L16ax7; speed: L16ax15; blocked: L16ax28
+  13  386 area   KL008  86/159 none       None..None | -                        |        | 0 | 
+  13  413 area   KL009   0/194 none, start None..None | -                        |        | 0 | 
+  13  415 area   KL009   0/212 none, start None..None | -                        |        | 0 | 
+  13  444 area   KL005  89/282 free          4..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax5; blocked: L16ax13,L4ax6
+  13  449 area   KL007  17/189 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax3; blocked: L16ax8
+  13  464 area   KL009   0/146 none, start None..None | -                        |        | 0 | 
+  13  464 area   KL0010  38/146 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax5; blocked: L16ax8
+  13  528 area   KL004   0/257 none, start None..None | -                        |        | 0 | 
+  13  561 area   KL005 143/229 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax2
+  13  582 area   KL0010  96/209 free          4..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax8; blocked: L16ax17,L4ax10
+  13  612 area   KL003   0/178 none, start None..None | -                        |        | 0 | 
+  13  612 area   KL006  73/178 speed        16..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax1
+  13  612 area   KL008  52/178 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax2; blocked: L16ax3
+  13  630 area   KL008   0/146 none, start None..None | -                        |        | 0 | 
+  13  637 area   KL008   0/214 none, start None..None | -                        |        | 0 | 
+  13  687 area   KL003  98/165 free         16..  16 | -                        |        | 0 | free: L16ax11; speed: L16ax23; blocked: L16ax34
+  13  690 area   KL0010   0/183 none, start None..None | -                        |        | 0 | 
+  13  692 area   KL009 164/235 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax2; blocked: L16ax3
+  13  707 area   KL007   0/281 none, start None..None | -                        |        | 0 | 
+  13  729 area   KL009   1/153 none, start None..None | -                        |        | 0 | 
+  13  735 area   KL004 107/198 speed        16..  16 | -                        |        | 0 | speed: L16ax3; blocked: L16ax9
+  13  737 area   KL008  54/110 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax3; blocked: L16ax4
+  13  742 area   KL008   0/129 none, start None..None | -                        |        | 0 | 
+  13  771 area   KL009   0/111 none, start None..None | -                        |        | 0 | 
+  13  837 area   KL006   0/165 none, start None..None | -                        |        | 0 | 
+  13  857 area   KL003  97/160 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax2; blocked: L16ax3
+  13  857 area   KL009   0/160 none, start None..None | -                        |        | 0 | 
+  13  869 area   KL008  34/219 none       None..None | -                        |        | 0 | 
+  13  912 area   KL007   0/201 none, start None..None | -                        |        | 0 | 
+  13  912 area   KL009   0/201 none, start None..None | -                        |        | 0 | 
+  13  925 area   KL009 206/238 none       None..None | -                        |        | 0 | 
+  13  952 area   KL0010   4/213 speed         4..   4 | -                        |        | 0 | speed: L4ax5; blocked: L4ax5
+  13 1008 area   KL008  89/292 free          4..  16 | -                        |        | 0 | free: L16ax5; speed: L16ax10; blocked: L16ax15,L4ax3
+  13 1060 area   KL001  33/205 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax28
+  13 1074 area   KL006   0/123 none, start None..None | -                        |        | 0 | 
+  13 1077 area   KL005   0/134 none, start None..None | -                        |        | 0 | 
+  13 1085 area   KL009 101/153 speed        16..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax1
+  13 1120 area   KL003   2/172 none, start None..None | -                        |        | 0 | 
+  13 1120 area   KL004  99/172 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax4; blocked: L16ax7
+  13 1120 area   KL009  76/172 none       None..None | -                        |        | 0 | 
+  13 1124 area   KL005   0/152 none, start None..None | -                        |        | 0 | 
+  13 1130 area   KL002   0/219 none, start None..None | -                        |        | 0 | 
+  13 1195 area   KL008   0/123 none, start None..None | -                        |        | 0 | 
+  13 1296 area   KL007   0/113 none, start None..None | -                        |        | 0 | 
+  13 1296 area   KL009   0/113 none, start None..None | -                        |        | 0 | 
+  13 1305 area   KL006  26/139 blocked      16..  16 | -                        |        | 0 | blocked: L16ax5
+  13 1305 area   KL009  62/139 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax2
+  13 1333 area   KL007   0/277 none, start None..None | -                        |        | 0 | 
+  13 1334 area   KL001  48/164 free         16..  16 | -                        |        | 0 | free: L16ax7; speed: L16ax16; blocked: L16ax23
+  13 1334 area   KL007   0/164 none, start None..None | -                        |        | 0 | 
+  13 1340 area   KL0010   0/117 none, start None..None | -                        |        | 0 | 
+  13 1369 area   KL0010 100/235 speed         4..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax21,L4ax6
+  13 1395 area   KL006   0/300 none, start None..None | -                        |        | 0 | 
+  13 1395 area   KL0010   0/300 none, start None..None | -                        |        | 0 | 
+  13 1401 area   KL0010   0/255 none, start None..None | -                        |        | 0 | 
+  13 1417 area   KL007   1/238 none, start None..None | -                        |        | 0 | 
+  13 1444 area   KL003   0/171 none, start None..None | -                        |        | 0 | 
+  13 1444 area   KL008  85/171 none       None..None | -                        |        | 0 | 
+  13 1444 area   KL009   0/171 none, start None..None | -                        |        | 0 | 
+  13 1475 area   KL009   0/149 none, start None..None | -                        |        | 0 | 
+  13 1547 area   KL009   0/177 none, start None..None | -                        |        | 0 | 
+  13 1565 area   KL003   0/161 none, start None..None | -                        |        | 0 | 
+  13 1565 area   KL008   0/161 none, start None..None | -                        |        | 0 | 
+  13 1611 area   KL004  74/165 speed        16..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax1
+  13 1611 area   KL006   0/165 none, start None..None | -                        |        | 0 | 
+  13 1644 area   KL004  84/300 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax2
+  13 1644 area   KL007   0/300 none, start None..None | -                        |        | 0 | 
+  13 1644 area   KL0010  48/300 free         16..  16 | -                        |        | 0 | free: L16ax7; speed: L16ax9; blocked: L16ax16
+  13 1665 area   KL009   0/113 none, start None..None | -                        |        | 0 | 
+  13 1665 area   KL0010   0/113 none, start None..None | -                        |        | 0 | 
+  13 1685 area   KL005  83/185 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax3; blocked: L16ax5
+  13 1685 area   KL008   0/185 none, start None..None | -                        |        | 0 | 
+  13 1685 area   KL009  70/185 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax10; blocked: L16ax13
+  13 1738 area   KL0010  64/222 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax3; blocked: L16ax5
+  13 1824 area   KL001 101/148 free         16..  16 | -                        |        | 1 | free: L16ax5; speed: L16ax11; blocked: L16ax16
+  13 1827 area   KL003   0/205 none, start None..None | -                        |        | 0 | 
+  13 1873 area   KL006  81/133 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax6; blocked: L16ax9
+  13 1942 area   KL008   0/133 none, start None..None | -                        |        | 0 | 
+  13 1943 area   KL006   0/170 none, start None..None | -                        |        | 0 | 
+  13 1950 area   KL005  44/145 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax1; blocked: L16ax2
+  13 1953 area   KL006   0/151 none, start None..None | -                        |        | 0 | 
+  13 1958 area   KL006  57/199 free          4..  16 | -                        |        | 0 | free: L16ax7; speed: L16ax15; blocked: L16ax37,L4ax15
+  13 1958 area   KL008  54/199 free          4..  16 | -                        |        | 0 | free: L16ax4; speed: L16ax9; blocked: L16ax19,L4ax12
+  13 1986 area   KL004 113/300 blocked      16..  16 | -                        |        | 0 | blocked: L16ax6
+  13 1995 area   KL0010 124/191 free         16..  16 | -                        |        | 0 | free: L16ax6; speed: L16ax13; blocked: L16ax19
+  13 1996 area   KL002  95/135 free         16..  16 | -                        |        | 0 | free: L16ax5; speed: L16ax11; blocked: L16ax16
+  13 1997 area   KL007  13/224 free          4..  16 | -                        |        | 0 | free: L16ax7; speed: L16ax16,L4ax3; blocked: L16ax23,L4ax5
+  17   45 area   KL005  49/237 speed        16..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax3
+  17   45 area   KL009   0/237 none, start None..None | -                        |        | 0 | 
+  17   53 area   KL006  55/206 blocked      16..  16 | -                        |        | 0 | blocked: L16ax5
+  17   60 area   KL0010   0/134 none, start None..None | -                        |        | 0 | 
+  17  103 area   KL009   0/252 none, start None..None | -                        |        | 0 | 
+  17  112 area   KL001   0/300 none, start None..None | -                        |        | 0 | 
+  17  112 area   KL004   0/300 none, start None..None | -                        |        | 0 | 
+  17  112 area   KL005  60/300 blocked      16..  16 | -                        |        | 0 | blocked: L16ax19
+  17  112 area   KL006   0/300 none, start None..None | -                        |        | 0 | 
+  17  112 area   KL007   0/300 none, start None..None | -                        |        | 0 | 
+  17  112 area   KL009  30/300 none       None..None | -                        |        | 0 | 
+  17  112 area   KL0010  71/300 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax6; blocked: L16ax8
+  17  118 area   KL001   0/221 none, start None..None | -                        |        | 0 | 
+  17  118 area   KL009   0/221 none, start None..None | -                        |        | 0 | 
+  17  127 area   KL001  64/262 trade      None..None | -                        |        | 0 | 
+  17  127 area   KL002 182/262 blocked      16..  16 | -                        |        | 0 | blocked: L16ax16
+  17  130 area   KL006 151/300 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax20
+  17  130 area   KL008   0/300 none, start None..None | -                        |        | 0 | 
+  17  130 area   KL009 202/300 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax6; blocked: L16ax8
+  17  138 area   KL007  92/195 none       None..None | -                        |        | 0 | 
+  17  179 area   KL004   0/182 none, start None..None | -                        |        | 0 | 
+  17  207 area   KL004   0/230 none, start None..None | -                        |        | 0 | 
+  17  207 area   KL006  80/230 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax5; blocked: L16ax7
+  17  207 area   KL008   0/230 none, start None..None | -                        |        | 0 | 
+  17  219 area   KL008   0/153 none, start None..None | -                        |        | 0 | 
+  17  228 area   KL008 125/139 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax7; blocked: L16ax10
+  17  241 area   KL009  84/118 speed        16..  16 | -                        |        | 0 | speed: L16ax2; blocked: L16ax2
+  17  245 area   KL009  61/161 free         16..  16 | -                        |        | 0 | free: L16ax10; speed: L16ax21; blocked: L16ax31
+  17  280 area   KL009   0/245 none, start None..None | -                        |        | 0 | 
+  17  315 area   KL004 118/125 none       None..None | -                        |        | 0 | 
+  17  344 area   KL004   0/226 none, start None..None | -                        |        | 0 | 
+  17  344 area   KL007   0/226 none, start None..None | -                        |        | 0 | 
+  17  344 area   KL008   0/226 none, start None..None | -                        |        | 0 | 
+  17  371 area   KL0010   0/117 none, start None..None | -                        |        | 0 | 
+  17  385 area   KL009   0/175 none, start None..None | -                        |        | 0 | 
+  17  447 area   KL004  34/142 free         16..  16 | -                        |        | 0 | free: L16ax2; speed: L16ax6; blocked: L16ax17
+  17  461 area   KL008  48/168 free          4..  16 | -                        |        | 0 | free: L16ax5; speed: L16ax11,L4ax4; blocked: L16ax29,L4ax4
+  17  474 area   KL004   0/208 none, start None..None | -                        |        | 0 | 
+  17  474 area   KL0010   0/208 none, start None..None | -                        |        | 0 | 
+  17  515 area   KL001   0/179 none, start None..None | -                        |        | 0 | 
+  17  589 area   KL008   0/233 none, start None..None | -                        |        | 0 | 
+  17  593 area   KL001   0/259 none, start None..None | -                        |        | 0 | 
+  17  593 area   KL009   0/259 none, start None..None | -                        |        | 0 | 
+  17  635 area   KL009  79/165 none       None..None | -                        |        | 0 | 
+  17  636 area   KL005   0/176 none, start None..None | -                        |        | 0 | 
+  17  646 area   KL001  81/300 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax7; blocked: L16ax13
+  17  646 area   KL005  63/300 trade      None..None | -                        |        | 0 | 
+  17  646 area   KL006 149/300 blocked      16..  16 | -                        |        | 0 | blocked: L16ax7
+  17  647 area   KL005  89/162 free          4..  16 | -                        |        | 0 | free: L16ax11,L4ax4; speed: L16ax24,L4ax9; blocked: L16ax35,L4ax13
+  17  652 area   KL008   0/108 none, start None..None | -                        |        | 0 | 
+  17  669 area   KL009   0/193 none, start None..None | -                        |        | 0 | 
+  17  725 area   KL008   0/132 none, start None..None | -                        |        | 0 | 
+  17  764 area   KL006  54/212 free         16..  16 | -                        |        | 0 | free: L16ax9; speed: L16ax21; blocked: L16ax30
+  17  764 area   KL0010   0/212 none, start None..None | -                        |        | 0 | 
+  17  772 area   KL003  86/219 free         16..  16 | -                        |        | 0 | free: L16ax4; speed: L16ax8; blocked: L16ax12
+  17  772 area   KL009   0/219 none, start None..None | -                        |        | 0 | 
+  17  772 area   KL0010   0/219 none, start None..None | -                        |        | 0 | 
+  17  776 area   KL007   0/282 none, start None..None | -                        |        | 0 | 
+  17  776 area   KL008 186/282 none       None..None | -                        |        | 0 | 
+  17  788 area   KL005  13/205 speed        16..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax3
+  17  795 area   KL002  63/300 speed         4..  16 | -                        |        | 1 | speed: L16ax1; blocked: L16ax10,L4ax11
+  17  889 area   KL007   0/139 none, start None..None | -                        |        | 0 | 
+  17  908 area   KL007  70/151 none       None..None | -                        |        | 0 | 
+  17  908 area   KL0010   0/151 none, start None..None | -                        |        | 0 | 
+  17  954 area   KL0010   0/184 none, start None..None | -                        |        | 0 | 
+  17 1009 area   KL0010   0/134 none, start None..None | -                        |        | 0 | 
+  17 1013 area   KL005   0/112 none, start None..None | -                        |        | 0 | 
+  17 1016 area   KL007   1/133 none, start None..None | -                        |        | 0 | 
+  17 1021 area   KL009   0/295 none, start None..None | -                        |        | 0 | 
+  17 1040 area   KL008   0/175 none, start None..None | -                        |        | 0 | 
+  17 1048 area   KL009   0/300 none, start None..None | -                        |        | 0 | 
+  17 1048 area   KL0010   0/300 none, start None..None | -                        |        | 0 | 
+  17 1054 area   KL005   0/216 none, start None..None | -                        |        | 0 | 
+  17 1056 area   KL008   0/259 none, start None..None | -                        |        | 0 | 
+  17 1058 area   KL005   0/186 none, start None..None | -                        |        | 0 | 
+  17 1059 area   KL008   0/200 none, start None..None | -                        |        | 0 | 
+  17 1059 area   KL0010   0/200 none, start None..None | -                        |        | 0 | 
+  17 1066 area   KL009 125/197 none       None..None | -                        |        | 0 | 
+  17 1066 area   KL0010   0/197 none, start None..None | -                        |        | 0 | 
+  17 1072 area   KL0010 130/205 free         16..  16 | -                        |        | 0 | free: L16ax4; speed: L16ax11; blocked: L16ax20
+  17 1110 area   KL007  86/300 speed         4..  16 | -                        |        | 0 | blocked: L16ax22,L4ax6; speed: L4ax1
+  17 1112 area   KL0010   0/193 none, start None..None | -                        |        | 0 | 
+  17 1122 area   KL001   0/176 none, start None..None | -                        |        | 0 | 
+  17 1122 area   KL006   0/176 none, start None..None | -                        |        | 0 | 
+  17 1122 area   KL009   0/176 none, start None..None | -                        |        | 0 | 
+  17 1156 area   KL005   0/244 none, start None..None | -                        |        | 0 | 
+  17 1181 area   KL006   0/170 none, start None..None | -                        |        | 0 | 
+  17 1181 area   KL008   3/170 speed         4..   4 | -                        |        | 0 | speed: L4ax5; blocked: L4ax5
+  17 1185 area   KL006   0/171 none, start None..None | -                        |        | 0 | 
+  17 1193 area   KL006   0/159 none, start None..None | -                        |        | 0 | 
+  17 1193 area   KL008  96/159 blocked      16..  16 | -                        |        | 0 | blocked: L16ax4
+  17 1193 area   KL0010   0/159 none, start None..None | -                        |        | 0 | 
+  17 1200 area   KL007  62/203 speed         4..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax17,L4ax18
+  17 1258 area   KL002  64/270 none       None..None | -                        |        | 0 | 
+  17 1272 area   KL007  77/199 none       None..None | -                        |        | 0 | 
+  17 1272 area   KL008   0/199 none, start None..None | -                        |        | 0 | 
+  17 1272 area   KL0010   0/199 none, start None..None | -                        |        | 0 | 
+  17 1312 area   KL003   0/160 none, start None..None | -                        |        | 0 | 
+  17 1330 area   KL009   0/119 none, start None..None | -                        |        | 0 | 
+  17 1335 area   KL002   0/300 none, start None..None | -                        |        | 0 | 
+  17 1335 area   KL005   0/300 none, start None..None | -                        |        | 0 | 
+  17 1335 area   KL008   0/300 none, start None..None | -                        |        | 0 | 
+  17 1340 area   KL009   0/171 none, start None..None | -                        |        | 0 | 
+  17 1356 area   KL0010  77/146 free         16..  16 | -                        |        | 0 | free: L16ax4; speed: L16ax10; blocked: L16ax32
+  17 1375 area   KL002   0/286 none, start None..None | -                        |        | 0 | 
+  17 1400 area   KL008  62/217 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax4; blocked: L16ax25
+  17 1412 area   KL009   0/145 none, start None..None | -                        |        | 0 | 
+  17 1486 area   KL002  82/222 trade      None..None | -                        |        | 0 | 
+  17 1486 area   KL008  95/222 blocked      16..  16 | -                        |        | 0 | blocked: L16ax9
+  17 1486 area   KL0010   0/222 none, start None..None | -                        |        | 0 | 
+  17 1520 area   KL005  90/202 none       None..None | -                        |        | 0 | 
+  17 1522 area   KL004   0/163 none, start None..None | -                        |        | 0 | 
+  17 1522 area   KL007   0/163 none, start None..None | -                        |        | 0 | 
+  17 1530 area   KL006 157/300 free          4..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax8,L4ax1; blocked: L16ax14,L4ax13
+  17 1550 area   KL001  69/251 free          4..  16 | -                        |        | 0 | speed: L16ax2,L4ax6; blocked: L16ax2,L4ax8; free: L4ax2
+  17 1550 area   KL005  92/251 trade      None..None | -                        |        | 0 | 
+  17 1550 area   KL007   0/251 none, start None..None | -                        |        | 0 | 
+  17 1550 area   KL009   0/251 none, start None..None | -                        |        | 0 | 
+  17 1579 area   KL002  74/117 none       None..None | -                        |        | 0 | 
+  17 1614 area   KL007  41/155 none       None..None | -                        |        | 0 | 
+  17 1625 area   KL003  59/228 speed        16..  16 | -                        |        | 0 | speed: L16ax3; blocked: L16ax3
+  17 1625 area   KL009   2/228 none, start None..None | -                        |        | 0 | 
+  17 1667 area   KL001   0/193 none, start None..None | -                        |        | 0 | 
+  17 1668 area   KL002  43/119 free          4..  16 | -                        |        | 0 | free: L16ax10; speed: L16ax23; blocked: L16ax34,L4ax1
+  17 1708 area   KL002 273/300 free         16..  16 | -                        |        | 0 | free: L16ax4; speed: L16ax9; blocked: L16ax13
+  17 1708 area   KL005   0/300 none, start None..None | -                        |        | 0 | 
+  17 1729 area   KL0010  77/194 none       None..None | -                        |        | 0 | 
+  17 1817 area   KL006   0/107 none, start None..None | -                        |        | 0 | 
+  17 1839 area   KL007   0/126 none, start None..None | -                        |        | 0 | 
+  17 1840 area   KL007   0/227 none, start None..None | -                        |        | 0 | 
+  17 1840 area   KL0010   0/227 none, start None..None | -                        |        | 0 | 
+  17 1877 area   KL005 125/127 speed        16..  16 | -                        |        | 0 | speed: L16ax1; blocked: L16ax1
+  17 1877 area   KL0010 119/127 none       None..None | -                        |        | 0 | 
+  17 1885 area   KL005 108/300 free         16..  16 | -                        |        | 0 | free: L16ax1; speed: L16ax3; blocked: L16ax22
+  17 1988 area   KL009   0/190 none, start None..None | -                        |        | 0 | 
+  17 1995 area   KL002   0/167 none, start None..None | -                        |        | 0 | 
+  17 1995 area   KL005  34/167 free         16..  16 | -                        |        | 0 | free: L16ax3; speed: L16ax6; blocked: L16ax9
+  17 1995 area   KL007   0/167 none, start None..None | -                        |        | 0 | 
+  17 1999 area   KL004   0/150 none, start None..None | -                        |        | 0 | 
+  17 1999 area   KL005   0/150 none, start None..None | -                        |        | 0 | 
+  17 1999 area   KL007   3/150 speed         4..   4 | -                        |        | 0 | speed: L4ax6; blocked: L4ax6
+  13  561 intr   KL009  74/229 free          4..  32 | policy,shield            |   84.9 | 0 | speed: L32ax4,L32bx14,L16ax12,L16bx8,L8ax1,L8bx3; blocked: L32ax16,L32bx36,L16ax24,L16bx18,L8ax20,L8bx16; free: L32bx7,L16ax6,L16bx3,L8ax1,L8bx1
+  13 1125 intr   KL001  83/216 free          2..  32 | policy,shield,speed,trap |   99.3 | 0 | free: L32ax12,L32bx6,L16ax4,L16bx4,L8ax1,L8bx2; speed: L32ax20,L32bx13,L16ax11,L16bx9,L8ax3,L8bx5; blocked: L32ax32,L32bx37,L16ax30,L16bx33,L8ax16,L8b
+  13 1298 intr   KL003 191/207 free          2..  32 | policy,shield            |   36.2 | 0 | free: L32ax2,L32bx7,L16ax2,L16bx10,L8ax3,L8bx6; speed: L32ax6,L32bx14,L16ax6,L16bx20,L8ax6,L8bx13; blocked: L32ax32,L32bx29,L16ax29,L16bx33,L8ax34,L8b
+  13 1369 intr   KL004  87/235 free          2..  32 | policy,shield            |   81.3 | 0 | free: L32ax1,L32bx3,L16bx5; speed: L32ax2,L32bx5,L16ax1,L16bx10,L8ax2,L8bx1; blocked: L32ax14,L32bx26,L16ax25,L16bx30,L8ax31,L8bx28
+  13 1589 intr   KL004 221/300 free          4..  32 | policy,shield,trap       |   62.2 | 0 | free: L32ax2,L32bx6,L16ax5,L16bx5,L8ax1; speed: L32ax6,L32bx14,L16ax11,L16bx11,L8ax2,L4ax1; blocked: L32ax8,L32bx20,L16ax16,L16bx22,L8ax3,L4ax1
+  13 1680 intr   KL009  95/114 free          2..  32 | policy,ref,shield,speed  |  110.0 | 0 | free: L32ax12,L32bx3,L16ax6,L16bx10,L8ax7,L8bx6; speed: L32ax25,L32bx7,L16ax14,L16bx22,L8ax15,L8bx12; blocked: L32ax37,L32bx22,L16ax38,L16bx35,L8ax29,
+  13 1858 intr   KL006  51/226 free          2..  32 | policy,ref,shield        |   19.8 | 0 | free: L32ax4,L32bx2,L16ax5,L16bx4,L8ax6,L8bx3; speed: L32ax8,L32bx5,L16ax10,L16bx10,L8ax13,L8bx6; blocked: L32ax21,L32bx20,L16ax18,L16bx29,L8ax37,L8bx
+  17   50 intr   KL005  37/165 free          2..  32 | policy,shield            |   40.0 | 0 | free: L32ax9,L32bx7,L16ax9,L16bx7,L8ax7,L8bx1; speed: L32ax20,L32bx15,L16ax19,L16bx15,L8ax14,L8bx2; blocked: L32ax29,L32bx37,L16ax28,L16bx37,L8ax36,L8
+  17  558 intr   KL005 100/215 free          2..  32 | policy,shield            |   19.5 | 0 | free: L32ax10,L32bx4,L16ax7,L8ax4,L4ax5; speed: L32ax19,L32bx11,L16ax15,L16bx1,L8ax10,L4ax11; blocked: L32ax35,L32bx18,L16ax33,L16bx19,L8ax27,L8bx11
+  13   60 sector KL001  95/243 free          2..  32 | -                        |        | 0 | free: L32ax6,L16ax4,L8ax5; speed: L32ax12,L16ax9,L8ax12; blocked: L32ax27,L16ax17,L8ax19,L4ax7,L2ax5
+  13   91 sector KL003 163/300 free          2..  32 | -                        |        | 0 | free: L32ax1,L16ax2; speed: L32ax3,L16ax5,L8ax1; blocked: L32ax29,L16ax30,L8ax17,L4ax13,L2ax15
+  13   91 sector KL004 159/300 free          2..  32 | -                        |        | 0 | free: L32ax1,L16ax5,L8ax3; speed: L32ax3,L16ax10,L8ax8; blocked: L32ax9,L16ax27,L8ax21,L4ax10,L2ax10
+  13  256 sector KL002 106/245 free          2..  32 | -                        |        | 0 | free: L32ax12,L4ax1; speed: L32ax23,L16ax1,L8ax1,L4ax2; blocked: L32ax35,L16ax11,L8ax2,L4ax3,L2ax14
+  13  496 sector KL0010 107/275 free          2..  32 | -                        |        | 0 | free: L32ax8,L16ax10,L8ax3; speed: L32ax21,L16ax22,L8ax6,L4ax1; blocked: L32ax29,L16ax32,L8ax13,L4ax3,L2ax4
+  13  523 sector KL006  72/209 free          8..  32 | -                        |        | 0 | free: L32ax12,L16ax3; speed: L32ax25,L16ax7,L8ax1; blocked: L32ax37,L16ax20,L8ax4
+  13  561 sector KL004  86/229 free          8..  32 | -                        |        | 0 | free: L32ax12,L16ax5,L8ax4; speed: L32ax24,L16ax12,L8ax8; blocked: L32ax36,L16ax21,L8ax21
+  13  565 sector KL002  38/188 free          8..  32 | -                        |        | 0 | free: L32ax3,L16ax3; speed: L32ax8,L16ax7,L8ax1; blocked: L32ax26,L16ax10,L8ax10
+  13  701 sector KL001  83/253 free          8..  32 | -                        |        | 0 | free: L32ax4,L16ax9; speed: L32ax9,L16ax18; blocked: L32ax13,L16ax27,L8ax8
+  13  988 sector KL0010 108/217 free          8..  32 | -                        |        | 0 | free: L32ax11,L16ax10,L8ax2; speed: L32ax20,L16ax21,L8ax5; blocked: L32ax31,L16ax31,L8ax7
+  13 1008 sector KL005 107/292 free          8..  32 | -                        |        | 0 | free: L32ax2,L16ax1; speed: L32ax3,L16ax4,L8ax1; blocked: L32ax5,L16ax5,L8ax1
+  13 1143 sector KL004  53/171 free          8..  32 | -                        |        | 0 | free: L32ax8,L16ax4; speed: L32ax17,L16ax10,L8ax3; blocked: L32ax31,L16ax18,L8ax13
+  13 1295 sector KL007  75/235 free          2..  32 | -                        |        | 0 | free: L32ax6; speed: L32ax13,L16ax2,L8ax1; blocked: L32ax37,L16ax33,L8ax13,L4ax3,L2ax18
+  13 1369 sector KL007 105/235 free         16..  32 | -                        |        | 0 | speed: L32ax1,L16ax7; blocked: L32ax1,L16ax10; free: L16ax3
+  13 1395 sector KL007  77/300 free          4..  32 | -                        |        | 0 | blocked: L32ax25,L16ax25,L8ax3,L4ax18; free: L16ax7; speed: L16ax18,L8ax1
+  13 1395 sector KL009 188/300 speed         8..  32 | -                        |        | 0 | blocked: L32ax30,L16ax21,L8ax3; speed: L16ax1,L8ax1
+  13 1563 sector KL009  53/224 free          2..  32 | -                        |        | 0 | free: L32ax5,L16ax1,L8ax3; speed: L32ax7,L16ax3,L8ax6; blocked: L32ax12,L16ax9,L8ax9,L2ax15
+  13 1577 sector KL0010  35/184 free          2..  32 | -                        |        | 0 | free: L32ax12,L16ax2,L8ax1; speed: L32ax23,L16ax6,L8ax3; blocked: L32ax35,L16ax17,L8ax15,L4ax15,L2ax3
+  13 1666 sector KL008  84/205 free          2..  32 | -                        |        | 0 | free: L32ax10,L16ax8,L8ax3; speed: L32ax21,L16ax18,L8ax7; blocked: L32ax37,L16ax26,L8ax10,L2ax15
+  17   23 sector KL005 112/193 speed         8..  32 | -                        |        | 0 | speed: L32ax2,L16ax1; blocked: L32ax20,L16ax11,L8ax7
+  17   82 sector KL001  78/198 free          8..  32 | -                        |        | 0 | free: L32ax10,L16ax4; speed: L32ax20,L16ax10,L8ax3; blocked: L32ax35,L16ax20,L8ax17
+  17  199 sector KL006 106/226 free          2..  32 | -                        |        | 0 | free: L32ax7; speed: L32ax16,L16ax2,L8ax1,L4ax1; blocked: L32ax29,L16ax9,L8ax4,L4ax8,L2ax16
+  17  207 sector KL007  71/230 free          8..  32 | -                        |        | 0 | free: L32ax4; speed: L32ax7; blocked: L32ax14,L16ax14,L8ax4
+  17  498 sector KL002  80/244 free          2..  32 | -                        |        | 0 | free: L32ax11,L16ax9; speed: L32ax23,L16ax19,L8ax2; blocked: L32ax34,L16ax28,L8ax4,L2ax11
+  17  776 sector KL004 211/282 free          4..  32 | -                        |        | 0 | free: L32ax4,L16ax1; speed: L32ax9,L16ax3,L8ax1; blocked: L32ax13,L16ax23,L8ax1,L4ax15
+  17  776 sector KL009  82/282 blocked      32..  32 | -                        |        | 0 | blocked: L32ax3
+  17 1039 sector KL003  62/216 free          4..  32 | -                        |        | 0 | free: L32ax6,L16ax5,L8ax3; speed: L32ax13,L16ax13,L8ax7,L4ax5; blocked: L32ax31,L16ax28,L8ax10,L4ax5
+  17 1119 sector KL002  94/300 free         16..  32 | -                        |        | 0 | free: L32ax4,L16ax1; speed: L32ax9,L16ax1; blocked: L32ax16,L16ax2
+  17 1119 sector KL009 278/300 free          8..  32 | -                        |        | 0 | speed: L32ax2,L8ax2; blocked: L32ax21,L16ax23,L8ax9; free: L8ax2
+  17 1130 sector KL005  64/256 free          4..  32 | -                        |        | 0 | free: L32ax6,L16ax5,L8ax2; speed: L32ax13,L16ax15,L8ax7; blocked: L32ax24,L16ax20,L8ax11,L4ax1
+  17 1443 sector KL008  77/203 free          2..  32 | -                        |        | 0 | free: L32ax12,L16ax6; speed: L32ax25,L16ax14,L8ax4; blocked: L32ax37,L16ax22,L8ax17,L4ax7,L2ax15
+  17 1530 sector KL009  78/300 free         16..  32 | -                        |        | 0 | free: L32ax2; speed: L32ax3; blocked: L32ax21,L16ax11
+  17 1574 sector KL003 115/257 free          8..  32 | -                        |        | 0 | free: L32ax1; speed: L32ax3,L16ax2; blocked: L32ax21,L16ax17,L8ax6
+  17 1761 sector KL004 199/274 free          8..  32 | -                        |        | 0 | free: L32ax1,L16ax4; speed: L32ax5,L16ax7,L8ax5; blocked: L32ax9,L16ax11,L8ax5
+  17 1906 sector KL008  71/258 speed        32..  32 | -                        |        | 0 | speed: L32ax2; blocked: L32ax19
+goal misses: seed ep aircraft | flight time s | route off | direct km | plan km for margins 5 / 1.25 / 0.31 / 0.08 | inside | fixed by
+  13 1025 KL002 | 3000 | 0 | 130 | 425 path / 235 path / 232 path / 231 path | 0 | 
+  13 1128 KL002 | 3000 | 0 | 122 | 122 no_path / 310 path / 232 path / 231 path | 0 | RL6H,RL6H_OBD
+  13 1128 KL006 | 3000 | 0 | 121 | 121 no_path / 136 path / 135 path / 135 path | 0 | 
+  13 1238 KL002 | 3000 | 0 | 147 | 351 path / 334 path / 168 path / 167 path | 0 | RL6H,RL6H_OBD,GUARD0
+  13 1297 KL008 | 3000 | 0 | 167 | 167 no_path / 255 path / 254 path / 253 path | 0 | 
+  13 1341 KL005 | 3000 | 0 | 170 | 202 path / 185 path / 182 path / 182 path | 0 | RL6H,RL6H_OBD
+  13 1395 KL008 | 3000 | 0 | 168 | 392 path / 392 path / 195 path / 195 path | 0 | RL6H,RL6H_OBD
+  13 1395 KL009 | 3000 | 0 | 143 | 378 path / 378 path / 181 path / 180 path | 0 | RL6H,RL6H_OBD
+  13 1551 KL002 | 3000 | 0 | 104 | 408 path / 166 path / 162 path / 162 path | 0 | RL6H,RL6H_OBD,GUARD0
+  13 1589 KL004 | 3000 | 0 | 104 | 398 path / 398 path / 282 path / 132 path | 0 | RL6H,RL6H_OBD
+  13 1589 KL005 | 3000 | 0 | 137 | 389 path / 389 path / 285 path / 162 path | 0 | RL6H,RL6H_OBD
+  13 1589 KL006 | 3000 | 0 | 144 | 365 path / 365 path / 270 path / 183 path | 0 | RL6H,RL6H_OBD
+  13 1589 KL007 | 3000 | 0 | 139 | 420 path / 420 path / 335 path / 153 path | 0 | 
+  13 1640 KL002 | 3000 | 0 | 130 | 328 path / 251 path / 199 path / 198 path | 0 | RL6H,RL6H_OBD,GUARD0
+  13 1644 KL0010 | 3000 | 0 | 166 | 166 near_fail / 166 near_fail / 166 near_fail / 166 near_fail | 1 | 
+  13 1852 KL002 | 3000 | 0 | 159 | 423 path / 423 path / 233 path / 232 path | 0 | RL6H,RL6H_OBD
+  13 1852 KL003 | 3000 | 0 | 140 | 311 path / 311 path / 307 path / 306 path | 0 | 
+  13 1852 KL0010 | 3000 | 0 | 131 | 431 path / 431 path / 207 path / 207 path | 0 | RL6H,RL6H_OBD
+  13 1986 KL009 | 3000 | 0 | 144 | 304 path / 304 path / 187 path / 186 path | 0 | 
+  13  385 KL006 | 3000 | 0 | 153 | 365 path / 351 path / 197 path / 196 path | 0 | RL6H,RL6H_OBD,GUARD0
+  13   64 KL006 | 3000 | 0 | 112 | 112 direct / 112 direct / 112 direct / 112 direct | 0 | 
+  13   91 KL003 | 3000 | 0 | 145 | 391 path / 386 path / 382 path / 381 path | 0 | 
+  13   91 KL004 | 3000 | 0 | 162 | 393 path / 388 path / 385 path / 384 path | 0 | RL6H,RL6H_OBD
+  13   91 KL005 | 3000 | 0 | 149 | 394 path / 389 path / 385 path / 384 path | 0 | 
+  13  645 KL001 | 3000 | 0 | 118 | 503 path / 503 path / 144 path / 144 path | 0 | RL6H,RL6H_OBD
+  13  645 KL004 | 3000 | 0 | 132 | 526 path / 526 path / 158 path / 158 path | 0 | RL6H,RL6H_OBD
+  13  645 KL008 | 3000 | 0 | 144 | 446 path / 446 path / 203 path / 202 path | 0 | RL6H,RL6H_OBD
+  13  645 KL0010 | 3000 | 0 | 140 | 553 path / 553 path / 148 path / 147 path | 0 | RL6H,RL6H_OBD
+  13  719 KL0010 | 3000 | 0 | 137 | 472 path / 457 path / 217 path / 216 path | 0 | RL6H,RL6H_OBD
+  13  787 KL009 | 3000 | 0 | 141 | 335 path / 319 path / 313 path / 312 path | 0 | RL6H,RL6H_OBD,GUARD0
+  13  900 KL003 | 3000 | 0 | 133 | 443 path / 435 path / 149 path / 148 path | 0 | RL6H,RL6H_OBD
+  13  900 KL009 | 3000 | 0 | 156 | 358 path / 351 path / 203 path / 203 path | 0 | RL6H,RL6H_OBD
+  17 1037 KL005 | 3000 | 0 | 109 | 184 path / 184 path / 140 path / 139 path | 0 | 
+  17 1048 KL005 | 3000 | 0 | 156 | 385 path / 367 path / 258 path / 256 path | 0 | RL6H,RL6H_OBD
+  17  112 KL004 | 3000 | 0 | 108 | 108 inside / 108 inside / 108 inside / 108 inside | 0 | 
+  17  130 KL006 | 3000 | 0 | 143 | 492 path / 485 path / 201 path / 200 path | 0 | RL6H,RL6H_OBD
+  17  130 KL0010 | 3000 | 0 | 161 | 349 path / 345 path / 324 path / 323 path | 0 | RL6H,RL6H_OBD
+  17 1053 KL004 | 3000 | 0 | 126 | 457 path / 394 path / 180 path / 180 path | 0 | RL6H,RL6H_OBD
+  17 1110 KL002 | 3000 | 0 | 129 | 147 path / 141 path / 140 path / 139 path | 0 | RL6H,RL6H_OBD
+  17 1119 KL003 | 3000 | 0 | 163 | 386 path / 380 path / 255 path / 254 path | 0 | 
+  17 1119 KL009 | 3000 | 0 | 127 | 425 path / 418 path / 181 path / 180 path | 0 | RL6H,RL6H_OBD,GUARD0
+  17 1335 KL009 | 3000 | 0 | 105 | 512 path / 504 path / 113 path / 113 path | 0 | RL6H,RL6H_OBD
+  17 1530 KL001 | 3000 | 0 | 108 | 385 path / 307 path / 302 path / 301 path | 0 | RL6H,RL6H_OBD
+  17 1530 KL006 | 3000 | 0 | 133 | 329 path / 324 path / 320 path / 319 path | 0 | 
+  17 1530 KL0010 | 3000 | 0 | 141 | 407 path / 297 path / 292 path / 291 path | 0 | RL6H,RL6H_OBD,GUARD0
+  17 1590 KL004 | 3000 | 0 | 160 | 375 path / 260 path / 258 path / 257 path | 0 | GUARD0
+  17 1708 KL002 | 3000 | 0 | 99 | 99 no_path / 500 path / 171 path / 170 path | 0 | 
+  17 1708 KL004 | 3000 | 0 | 130 | 130 no_path / 488 path / 221 path / 220 path | 0 | RL6H,RL6H_OBD
+  17 1708 KL006 | 3000 | 0 | 122 | 122 no_path / 465 path / 185 path / 184 path | 0 | RL6H,RL6H_OBD
+  17 1708 KL007 | 3000 | 0 | 119 | 119 no_path / 465 path / 177 path / 177 path | 0 | RL6H,RL6H_OBD
+  17 1708 KL008 | 3000 | 0 | 147 | 147 no_path / 459 path / 200 path / 200 path | 0 | RL6H,RL6H_OBD
+  17 1765 KL001 | 3000 | 0 | 163 | 234 path / 226 path / 224 path / 224 path | 0 | GUARD0
+  17 1806 KL005 | 3000 | 0 | 160 | 208 path / 208 path / 205 path / 205 path | 0 | 
+  17 1885 KL001 | 3000 | 0 | 145 | 381 path / 166 path / 162 path / 161 path | 0 | GUARD0
+  17  430 KL006 | 3000 | 0 | 142 | 421 path / 387 path / 379 path / 202 path | 0 | 
+  17  596 KL004 | 3000 | 0 | 119 | 588 path / 578 path / 138 path / 138 path | 0 | RL6H,RL6H_OBD
+  17  596 KL005 | 3000 | 0 | 157 | 369 path / 363 path / 341 path / 340 path | 0 | RL6H,RL6H_OBD
+  17  596 KL006 | 3000 | 0 | 159 | 491 path / 483 path / 230 path / 229 path | 0 | RL6H,RL6H_OBD
+  17  596 KL008 | 3000 | 0 | 142 | 515 path / 505 path / 220 path / 218 path | 0 | RL6H,RL6H_OBD
+  17  597 KL001 | 3000 | 0 | 148 | 409 path / 393 path / 170 path / 169 path | 0 | RL6H,RL6H_OBD
+  17  646 KL008 | 3000 | 0 | 148 | 437 path / 273 path / 264 path / 201 path | 0 | RL6H,RL6H_OBD
+  17  795 KL001 | 3000 | 0 | 148 | 477 path / 470 path / 201 path / 200 path | 0 | RL6H,RL6H_OBD
+  17  795 KL006 | 3000 | 0 | 165 | 395 path / 389 path / 286 path / 285 path | 0 | RL6H,RL6H_OBD
+  17  795 KL008 | 3000 | 0 | 113 | 549 path / 537 path / 133 path / 133 path | 0 | RL6H,RL6H_OBD
+  17  795 KL009 | 3000 | 0 | 110 | 374 path / 368 path / 276 path / 275 path | 0 | RL6H,RL6H_OBD
+  17  846 KL006 | 3000 | 1 | 104 | 432 path / 173 path / 170 path / 169 path | 0 | RL6H,RL6H_OBD,GUARD0
+  17  846 KL009 | 3000 | 1 | 149 | 454 path / 195 path / 192 path / 192 path | 0 | RL6H,RL6H_OBD,GUARD0
+  17  990 KL006 | 3000 | 0 | 151 | 456 path / 438 path / 224 path / 223 path | 0 | RL6H,RL6H_OBD
+  17  990 KL007 | 3000 | 0 | 131 | 478 path / 459 path / 203 path / 202 path | 0 | 
+  17  990 KL008 | 3000 | 0 | 135 | 511 path / 493 path / 181 path / 180 path | 0 | 

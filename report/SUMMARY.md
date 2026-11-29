@@ -1,0 +1,115 @@
+# Report summary: final designs, results and studies (2026-11-29)
+
+This file collects the results for the report. All numbers come from job outputs (job IDs given).
+Seed rules: tuning on seeds 13 / 17 (and 101-109 for SA), choice on seeds 7 / 11, seed 42 for the table only,
+fresh seeds (19 / 23 / 29 / 31, 211-251) for data and confirmation. Seed 42 never served a choice.
+Only paired differences inside one job (one node) count: the CPU type changes event counts more than some rules do.
+
+Branches:
+- `final-sa`: code of the SA final design (`FINAL_SA.md` holds the flag line).
+- `final-ma`: code of the MA final design + JEPA study code (`FINAL_MA.md` holds the flag line).
+- `report-material` (this branch): `report/` only.
+
+## 1. Final designs
+
+Policy (both tracks): `models/sa_route_ft_final.pt`. Reward: los preset, heading cost -0.05, c2 margin costs
+(-0.02, CPA 7.5 NM / 120 s, zone 10 km), CaT -100, replay 0.3, reward scale 0.05. No Lagrangian method.
+The MA track uses the SA model with no MA training.
+
+| Track | Shield set | Seed 42: clean % / goal % / intr / area / sector / time s | Placement (unofficial board) |
+|---|---|---|---|
+| SA | SNga4sgx + I1 (`--mask-trap-rules 6 --mask-trap-los-nm 5.2`) | 88.9 / 100.0 / 0.127 / 0.010 / 0.000 / 1007 (job 195769) | 5 of 10 |
+| MA | L5OB_N52_T52 | 99.23 / 99.86 / 0.0000 / 0.0075 / 0.0006 / 986 (job 193942) | 5 of 8 |
+
+Choice rank set by the user: intrusions > goal 100 % > sector exits 0 > clean > area > time.
+
+## 2. MA: path to 0 intrusions
+
+Intrusion flights (sum of two seeds, 20 000 flights per seed and line, paired per job):
+
+| Step | Seeds 13 / 17 | Seeds 7 / 11 |
+|---|---|---|
+| Previous final set | 56 (jobs 191882/3) | 43 (192734/5) |
+| + trap fallback distance L5 + orbit breaker OB6GSD_c30 (L5OB) | 30 | 24 |
+| + near-traffic floor 5.2 / 5.03 NM (N52) | 14 | 8 |
+| + trap distance 5.2 NM (T52) = FINAL | 0 (191961/2) | 2 (194284/5, gpu35) / 0 (192734/5, gpu25) |
+
+Seeds 7 / 11 (192734 / 192735), final vs previous final: intr flights -0.85 and -1.30 per 1000 (both significant),
+clean +0.07 (ns) and +0.15 (sig), goal misses 54 against 88.
+
+Root cause (hindsight test, exact fork, 0 mismatch in 4000 episodes; seeds 13 / 17, 40 000 flights, candidate L5OB):
+- Intrusions: 9 pairs, all grazes (4.75-5.05 NM), all avoidable with a heading the shield saw as free 20-40 s before.
+  - Class A (7): blind band. The traffic mask leaves out aircraft already nearer than 5.5 NM, and the set had no near rule.
+  - Class B (2): trap fallback accepted a predicted 5.00 NM with no margin (real 4.99 / 4.95 NM).
+  - Speed changes of the other aircraft explain 0 of 9. So no intent-conditioned model is needed.
+- Sector exits: 35, all avoidable (31 with a free heading), all while the shield is trapped.
+- Area flights: 251; 141 from the start geometry (unavoidable); 84 avoidable.
+- Goal misses: 70; route levels 6 + hysteresis reach 48, but only 25 with no new event.
+
+Rejected MA options (paired, seeds 7 / 11 unless noted):
+| Option | Result | Reason |
+|---|---|---|
+| NX (trap never leaves sector) | sector flights about 18 -> 0; intr +0.10 / +0.40 per 1000 (sig on 11) | adds intrusions |
+| NX2 (sector exit ranked between area entry and LoS) | intr equal; sector flights 18 -> 8, 16 -> 12; area +19 / +17; clean -0.05 / -0.06 (both sig); goal 33 vs 32 | swaps exits into area entries; clean loss |
+| RL6 (route levels 6) | goal misses 128 -> 107 over 4 seeds; sector flights 74 -> 124; clean -0.06 / -0.10 (sig on 11) | each goal costs more than 2 sector exits |
+| RL6 + hysteresis | similar, clean -0.11 / -0.10 (sig) | as above |
+| Sector rules with L5 only (13 / 17) | sector -70-85 %; intr +12 flights on 17 (sig) | adds intrusions |
+| P3, larger margins / horizon | more intrusions | rejected earlier |
+
+Remaining gap to the top three (seed 42): mainly area entries (0.0075 against 0.0056-0.0065).
+Each remaining trap choice is a trade (area entry, sector exit or LoS); a gain needs fewer traps (a cause 80 s or more earlier).
+
+## 3. SA: final choice
+
+I1 = in a trap, take an area entry with separation before a predicted LoS, and never leave the sector.
+Later intrusion events (after the start), paired against SNga4sgx:
+
+| Seeds | Flights | Change | Flights better / worse | Goal | Sector | Clean | Area |
+|---|---|---|---|---|---|---|---|
+| Tuning (13, 17, 101-109) | 5200 | -7 [-12.2, -1.8] | 7 / 0 | equal (same 3 misses) | 0 | 88.15 -> 88.10 | 30 -> 43 |
+| Choice 7 / 11 (195772) | 4000 | -6 [-12.2, +0.2] | 4 / 0 | 99.97 both | 0 both | -0.03 ns | 23 -> 27 |
+| 8 fresh seeds (193789, 195370) | 16000 | -38 [-52.1, -23.9] | 33 / 0 | 99.86 -> 99.87 | 2 -> 1 | -0.02 ns | 80 -> 121 |
+| Seed 42 (table, 195769) | 1000 | intr 0.128 -> 0.127 per flight | | 100.0 both | 0 both | 88.9 both | 0.008 -> 0.010 |
+
+Rejected SA options: P2 (`--mask-near-max 1`) causes a new goal miss (replay 193734: seed 11 flights 354, 1740, 1966);
+P7 alone does nothing; P2 + P7 tuning gain (-8) did not transfer; progress tie-break (more intrusions on 4 seeds);
+P4 (needs other aircraft routes from the simulator); horizon 150 (no gain).
+Caveat: seed 251 flight 730 leaves the sector in both sets, so sector is not 0.0000 on every seed.
+
+## 4. JEPA study (report only; not in the final designs)
+
+| Arm | What | Result |
+|---|---|---|
+| H2 | multi-step violation heads, shadow shield | heads learn the risk of the state, not of the heading |
+| H3(d) | tie-break among allowed headings | no gain |
+| H3(a-c) | reduced rules + learned search | the removed rules are worth +1.4-1.8 clean; search wins nothing back (91-93 % "all blocked") |
+| H2s (MA) | split: shield acts, JEPA learns residual cost + progress; hard-start training | better policy WITHOUT shield (intr flights -44 % / -15 %, goal misses 9-10 -> 1-2, clean +0.37 / +0.23); under the full shield the gain is gone (jobs 190423/4) |
+| H2s tie-breaks | violation / progress head as tie-break | level or significantly worse |
+| SA-H2s | split for SA + turn head | policy level; heads do not react to the heading |
+| SA progress tie-break | fixes circling flights | goal misses 3 -> 1 but later intrusions +6 / +11 on all seeds |
+
+Branching data (190152-190155, fresh seeds 19 / 23 / 29 / 31, final MA set): 18 969 branch points, 360 411 children
+(19 forced headings, held 3 decisions, then 12 decisions with policy + shield):
+
+| Heading | Children | LoS | Area entry | Sector exit | Trap |
+|---|---|---|---|---|---|
+| shield allows | 228 803 | 342 (0.15 %) | 953 (0.42 %) | 148 (0.06 %) | 3 996 (1.75 %) |
+| shield blocks | 131 608 | 3 513 (2.67 %) | 15 501 (11.78 %) | 2 550 (1.94 %) | 32 375 (24.60 %) |
+
+Reading: shield labels are good (blocked: 18x LoS, 28x area, 14x trap), but conservative (97 % of blocked headings
+give no LoS in 12 decisions). 342 LoS from allowed headings is the gap a learned per-heading outcome model could close.
+Not done: the per-heading outcome model on this data; the intent-conditioned JEPA (not needed, see hindsight).
+
+## 5. Main pitfalls (for the discussion)
+
+- The shield does most of the work: policy alone 84.6 % clean (SA), 96.4 % (MA).
+- Each trap choice is a trade between area entry, sector exit and LoS; no order of these gains clean.
+- Gap to the board top is area entries (SA about 0.010 against 0.003; MA 0.0075 against 0.0056-0.0065).
+- Gains found on tuning seeds can be selection noise (SA P2 + P7: -8 on tuning, nothing on 7 / 11).
+- Node effect: the same set gives other event counts on another CPU type (MA seed 7: 0 or 2 intrusion flights).
+- MA goal is not 100 %: misses come from the route planner (long routes, margin list).
+- 0 intrusions on every seed and node is not sure.
+
+## 6. Three-seed tables (seeds 7 / 11 / 42, 1000 episodes per seed)
+
+See `THREE_SEED_TABLES.md` (built with `tools/final_tables.py`).
