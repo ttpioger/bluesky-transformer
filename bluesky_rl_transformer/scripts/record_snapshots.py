@@ -23,6 +23,7 @@ The model files are not changed. The environment code is not changed: the record
 """
 from __future__ import annotations
 import argparse
+import os
 import contextlib
 import io
 from pathlib import Path
@@ -38,6 +39,7 @@ from rl_tf.heading_mask import add_mask_args, mask_overrides     # noqa: E402
 NM2KM = 1.852
 CAPTURE_KM = 5.0                                                 # waypoint capture radius of the competition
 LOS_KM = 5.0 * NM2KM
+SUBSTEPS = 20                                                    # path checks between two frames
 ARROW_KM = 9.0                                                   # arrow length = ARROW_SHARE of the panel width
 ARROW_SHARE = 0.12
 
@@ -53,6 +55,8 @@ def fly(model, kind, seed, mask, max_steps=400, n_agents=10, skip=0):
     from scripts.competition_eval import _load_member
     import bluesky as bs
     _, fn, rew, lidar, history, c = _load_member(model, "cpu")
+    mask = dict(mask)
+    os.environ["BLUESKY_TF_ZERO_POLICY"] = "1" if mask.pop("_zero", 0) else "0"   # policy-off panel (2026-11-25)
     v2 = v2_kwargs({**c, **mask})
     with contextlib.redirect_stdout(io.StringIO()):
         env = FlightEnv("single" if kind == "sa" else "multi", n_agents, env_kw={}, v2=v2, **rew)
@@ -105,19 +109,29 @@ def _events(frames, scen, ids):
              for o in scen.obstacles]
     ctrl_ids = set(ids.values())
     los_prev, area_prev, n_los, n_area, out = set(), set(), 0, 0, []
+    prev = None
     for f in frames:
         pos = {i: np.array(_xy(la, lo, c)) for i, la, lo, _ in f["ac"]}
-        los, inarea = set(), set()
-        for i in ctrl_ids & set(pos):
-            for j, p in pos.items():
-                if j != i and np.hypot(*(pos[i] - p)) < LOS_KM:
-                    los.add((i, j))
-            if any(a.contains_point(pos[i]) for a in areas):
-                inarea.add(i)
-        n_los += len(los - los_prev)
-        n_area += len(inarea - area_prev)
-        los_prev, area_prev = los, inarea
-        out.append((n_los, n_area, {i for i, _ in los}, inarea))
+        los_f, area_f = set(), set()
+        # check the path between two frames (2026-11-25): a short corner clip falls between the 10 s frames
+        subs = np.linspace(0.0, 1.0, SUBSTEPS + 1)[1:] if prev is not None else [1.0]
+        for u in subs:
+            q = {i: (prev[i] + u * (p - prev[i]) if prev is not None and i in prev else p) for i, p in pos.items()}
+            los, inarea = set(), set()
+            for i in ctrl_ids & set(q):
+                for j, p in q.items():
+                    if j != i and np.hypot(*(q[i] - p)) < LOS_KM:
+                        los.add((i, j))
+                for n, a in enumerate(areas):
+                    if a.contains_point(q[i]):
+                        inarea.add((i, n))
+            n_los += len(los - los_prev)
+            n_area += len(inarea - area_prev)
+            los_prev, area_prev = los, inarea
+            los_f |= los
+            area_f |= inarea
+        prev = pos
+        out.append((n_los, n_area, {i for i, _ in los_f}, {i for i, _ in area_f}))
     return out
 
 
@@ -268,6 +282,17 @@ def main(argv=None):
         presets = {"m0": dict(heading_mask=0), "mask": arc, "route": {**arc, **rt}, "full": {**arc, **rt, "mask_fb2": 1}}
         names = {"m0": "policy only (RL)", "mask": "+ mask (arcI)", "route": f"+ route {args.panel_route_km:g} km",
                  "full": "+ fb2 trap fallback"}
+        # final sets (2026-11-25): SA full shield, SA + look-ahead, MA g15; *_zero = same shield, policy output 0
+        sa_fin = {**arc, "mask_fb2": 1, "mask_route": 1, "mask_route_km": 3.0, "mask_route_obs": 2, "mask_route_progress": 1}
+        sa_look = {**sa_fin, "mask_look_s": 30.0, "mask_look_km": 25.0}
+        ma_fin = {**arc, "mask_fb2": 1, "mask_route": 1, "mask_route_km": 5.0, "mask_route_obs": 2, "mask_route_progress": 1,
+                  "mask_pref_nm": 7.0, "mask_pref_req": 1, "mask_intent": 2, "mask_area_goal": 1, "mask_margin_km": 0.5,
+                  "mask_route_budget": 0.8, "mask_route_guard": 2, "mask_deadend_km": 25.0, "mask_tight": 2,
+                  "mask_route_oneway_km": 30.0, "mask_goal_slow": 1, "mask_oneway_orbit": 1}
+        presets.update(sa_final=sa_fin, sa_look=sa_look, ma_final=ma_fin, sa_zero={**sa_fin, "_zero": 1},
+                       ma_zero={**ma_fin, "_zero": 1})
+        names.update(sa_final="RL + shield", sa_look="RL + shield + look-ahead", ma_final="RL + shield (final MA set)",
+                     sa_zero="shield only (policy off)", ma_zero="shield only (policy off)")
         panel_masks = [presets[k] for k in args.panels]
         args.models = [args.models[0]] * len(args.panels)
         args.labels = args.labels or [names[k] for k in args.panels]
