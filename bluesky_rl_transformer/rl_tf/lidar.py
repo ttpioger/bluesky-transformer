@@ -113,6 +113,26 @@ def points_in_polygon(pts, v):
     v = np.asarray(v, dtype=np.float64).reshape(-1, 2)
     if len(v) < 3:
         return np.zeros(len(pts), dtype=bool)
+    # Speed (2026-11-26): only the points near the bounding box go to the full test. A point with y outside
+    # [ymin, ymax] spans no edge; a point left of xmin - EPS counts every spanning edge (an even count for a
+    # closed polygon); a point right of xmax + EPS counts none. All three give False, the same as the full test.
+    pts = np.asarray(pts, dtype=np.float64)
+    lo, hi = v.min(axis=0), v.max(axis=0)
+    near = ((pts[:, 0] >= lo[0] - _BB_EPS) & (pts[:, 0] <= hi[0] + _BB_EPS)
+            & (pts[:, 1] >= lo[1]) & (pts[:, 1] <= hi[1]))
+    if not near.all():
+        out = np.zeros(len(pts), dtype=bool)
+        if near.any():
+            out[near] = _points_in_polygon_full(pts[near], v)
+        return out
+    return _points_in_polygon_full(pts, v)
+
+
+_BB_EPS = 1e-6     # km; far above the rounding error of the crossing x (about 1e-13 km at these scales)
+
+
+def _points_in_polygon_full(pts, v):
+    """The even-odd test of points_in_polygon without the bounding-box filter (the original code)."""
     p, q = v, np.roll(v, -1, axis=0)
     py = pts[:, 1:2]
     span = (p[None, :, 1] > py) != (q[None, :, 1] > py)                  # [P, V] the edge crosses the line y = py
