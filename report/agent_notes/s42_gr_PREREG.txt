@@ -1,0 +1,4 @@
+2026-11-29 ~22:50, written before the seed-42 job starts.
+Choice made on seeds 7 / 11 (jobs 213947 / 213948), user rank intr > goal > sector > clean:
+MA FINAL = GRAB_s10p6_k15 (snapshot j20). Fallback named in report: GRA_s10p6 (no new code).
+Seed 42 only fills the table. It does not change this choice.

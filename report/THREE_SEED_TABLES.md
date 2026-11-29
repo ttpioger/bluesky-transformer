@@ -1,12 +1,14 @@
-# Three-seed tables (seeds 7 / 11 / 42, 1000 episodes per seed)
+# Three-seed tables (seeds 7 / 11 / 42)
 
-Built with `tools/final_tables.py` (2026-11-29). Final rows: SA jobs 211665 (seeds 7 / 11) and 195769 (seed 42);
-MA jobs 211666 (seed 7, gpu28), 211667 (seed 11, gpu35) and 193942 (seed 42, gpu35).
+Built with `tools/final_tables.py` (2026-11-29, update 23:55). 1000 episodes per seed, except where the row name says 2000.
+- FINAL SA: jobs 211665 (seeds 7 / 11) and 195769 (seed 42).
+- FINAL MA (GRAB_s10p6_k15): jobs 213947 / 213948 (seeds 7 / 11, 2000 episodes) and 214336 (seed 42).
+- Previous MA final (L5OB_N52_T52): jobs 211666 (seed 7), 211667 (seed 11) and 193942 (seed 42).
+
 Seeds 7 / 11 served the choice; seed 42 is a table seed only.
 Rows come from different jobs and nodes. Rows are not paired, so small row differences are not significant.
-For paired tests see `SUMMARY.md` and `RESULTS_TABLE.md`.
-"± " is the standard deviation of clean % over the seeds. Core shield has no seed-42 run.
-
+For paired tests see `GOAL_RESCUE.md`, `SUMMARY.md` and `RESULTS_TABLE.md`.
+"±" is the standard deviation of clean % over the seeds. Core shield has no seed-42 run.
 
 ### Single agent (1000 episodes per seed)
 | Set | Seed | Clean % | Goal % | Intr | Area | Sector | Time s |
@@ -51,7 +53,11 @@ For paired tests see `SUMMARY.md` and `RESULTS_TABLE.md`.
 | Previous MA final (g15 + trap rule 2) | 11 | 98.94 | 99.84 | 0.0006 | 0.0104 | 0.0003 | 990 |
 | Previous MA final (g15 + trap rule 2) | 42 | 99.18 | 99.81 | 0.0010 | 0.0073 | 0.0000 | 985 |
 | **Previous MA final (g15 + trap rule 2)** | mean of 3 | **98.99 ± 0.17** | 99.78 | 0.0009 | 0.0091 | 0.0004 | 991 |
-| FINAL MA shield (L5OB_N52_T52) | 7 | 98.92 | 99.83 | 0.0000 | 0.0093 | 0.0018 | 997 |
-| FINAL MA shield (L5OB_N52_T52) | 11 | 99.13 | 99.95 | 0.0000 | 0.0093 | 0.0005 | 987 |
-| FINAL MA shield (L5OB_N52_T52) | 42 | 99.23 | 99.86 | 0.0000 | 0.0075 | 0.0006 | 986 |
-| **FINAL MA shield (L5OB_N52_T52)** | mean of 3 | **99.09 ± 0.16** | 99.88 | 0.0000 | 0.0087 | 0.0010 | 990 |
+| Previous MA final (L5OB_N52_T52) | 7 | 98.92 | 99.83 | 0.0000 | 0.0093 | 0.0018 | 997 |
+| Previous MA final (L5OB_N52_T52) | 11 | 99.13 | 99.95 | 0.0000 | 0.0093 | 0.0005 | 987 |
+| Previous MA final (L5OB_N52_T52) | 42 | 99.23 | 99.86 | 0.0000 | 0.0075 | 0.0006 | 986 |
+| **Previous MA final (L5OB_N52_T52)** | mean of 3 | **99.09 ± 0.16** | 99.88 | 0.0000 | 0.0087 | 0.0010 | 990 |
+| FINAL MA shield (GRAB_s10p6_k15; seeds 7/11: 2000 episodes) | 7 | 98.97 | 100.00 | 0.0000 | 0.0121 | 0.0013 | 999 |
+| FINAL MA shield (GRAB_s10p6_k15; seeds 7/11: 2000 episodes) | 11 | 99.06 | 100.00 | 0.0000 | 0.0109 | 0.0008 | 996 |
+| FINAL MA shield (GRAB_s10p6_k15; seeds 7/11: 2000 episodes) | 42 | 99.27 | 100.00 | 0.0000 | 0.0100 | 0.0006 | 983 |
+| **FINAL MA shield (GRAB_s10p6_k15; seeds 7/11: 2000 episodes)** | mean of 3 | **99.10 ± 0.15** | 100.00 | 0.0000 | 0.0110 | 0.0009 | 993 |

@@ -11,7 +11,8 @@ MA={"Policy alone (no shield)":{7:J+"s7mae1000_A_SAref_n185760_competition_ma.js
     "JEPA shtfcf 1M, no shield":{7:J+"s7mae1000_A_shtfcf1M_n185760_competition_ma.json",11:J+"s11mae1000_A_shtfcf1M_n185762_competition_ma.json",42:J+"s42mae1000_D42A_shtfcf1M_n185919_competition_ma.json"},
     "JEPA shtfcf 1M + final shield":{7:J+"s7mae1000_C_shtfcf1M_TR2l4_n185759_competition_ma.json",11:J+"s11mae1000_C_shtfcf1M_TR2l4_n185761_competition_ma.json",42:J+"s42mae1000_D42C_shtfcf1M_TR2l4_n185919_competition_ma.json"},
     "Previous MA final (g15 + trap rule 2)":{7:J+"s7mae1000_C_SA_TR2l4_n185759_competition_ma.json",11:J+"s11mae1000_C_SA_TR2l4_n185761_competition_ma.json",42:J+"s42mae1000_D42C_SA_TR2l4_n185919_competition_ma.json"},
-    "FINAL MA shield (L5OB_N52_T52)":{7:J+"s7mae1000_L5OB_N52_T52_n211666_competition_ma.json",11:J+"s11mae1000_L5OB_N52_T52_n211667_competition_ma.json",42:J+"s42mae1000_L5OB_N52_T52_n193942_competition_ma.json"}}
+    "Previous MA final (L5OB_N52_T52)":{7:J+"s7mae1000_L5OB_N52_T52_n211666_competition_ma.json",11:J+"s11mae1000_L5OB_N52_T52_n211667_competition_ma.json",42:J+"s42mae1000_L5OB_N52_T52_n193942_competition_ma.json"},
+    "FINAL MA shield (GRAB_s10p6_k15; seeds 7/11: 2000 episodes)":{7:J+"s7mae2000_GRAB_s10p6_k15_n213947_competition_ma.json",11:J+"s11mae2000_GRAB_s10p6_k15_n213948_competition_ma.json",42:J+"s42mae1000_GRAB_s10p6_k15_n214336_competition_ma.json"}}
 def tab(name,D,dec):
     print(f"\n### {name}\n| Set | Seed | Clean % | Goal % | Intr | Area | Sector | Time s |\n|---|---|---|---|---|---|---|---|")
     for k,v in D.items():

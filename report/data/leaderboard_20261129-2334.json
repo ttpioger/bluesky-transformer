@@ -1,0 +1,171 @@
+{
+ "source": "https://yojul-bluesky-gym-leaderboard-unofficial.hf.space/gradio_api/call/refresh",
+ "read_at": "20261129-2334",
+ "status": "UNOFFICIAL, self-reported",
+ "tables": {
+  "sa": [
+   {
+    "team": "somnathab3",
+    "clean": 89.2,
+    "goal": 100.0,
+    "intr": 0.116,
+    "area": 0.003,
+    "sector": 0.0,
+    "ftime": 909.009,
+    "submitted": "2026-11-24"
+   },
+   {
+    "team": "TEAM ROBIN",
+    "clean": 89.2,
+    "goal": 100.0,
+    "intr": 0.116,
+    "area": 0.003,
+    "sector": 0.0,
+    "ftime": 912.561,
+    "submitted": "2026-11-06"
+   },
+   {
+    "team": "Natasumushi",
+    "clean": 89.2,
+    "goal": 100.0,
+    "intr": 0.119,
+    "area": 0.003,
+    "sector": 0.0,
+    "ftime": 1014.05,
+    "submitted": "2026-11-22"
+   },
+   {
+    "team": "Smart",
+    "clean": 89.2,
+    "goal": 100.0,
+    "intr": 0.123,
+    "area": 0.003,
+    "sector": 0.0,
+    "ftime": 1094.295,
+    "submitted": "2026-11-21"
+   },
+   {
+    "team": "IASL",
+    "clean": 88.9,
+    "goal": 99.9,
+    "intr": 0.127,
+    "area": 0.003,
+    "sector": 0.0,
+    "ftime": 1025.707,
+    "submitted": "2026-10-24"
+   },
+   {
+    "team": "ThinkTUWien<br><small>SAC policy + symbolic safety layer (deployment only)</small>",
+    "clean": 88.6,
+    "goal": 99.7,
+    "intr": 0.123,
+    "area": 0.004,
+    "sector": 0.0,
+    "ftime": 1137.993,
+    "submitted": "2026-11-23"
+   },
+   {
+    "team": "Moin!",
+    "clean": 88.1,
+    "goal": 99.9,
+    "intr": 0.135,
+    "area": 0.002,
+    "sector": 0.001,
+    "ftime": 1014.95,
+    "submitted": "2026-10-22"
+   },
+   {
+    "team": "solomon00003",
+    "clean": 87.2,
+    "goal": 100.0,
+    "intr": 0.146,
+    "area": 0.003,
+    "sector": 0.0,
+    "ftime": 971.319,
+    "submitted": "2026-11-29"
+   },
+   {
+    "team": "yojul",
+    "clean": 48.4,
+    "goal": 89.8,
+    "intr": 0.551,
+    "area": 0.134,
+    "sector": 0.043,
+    "ftime": 1762.158,
+    "submitted": "2026-10-19"
+   }
+  ],
+  "ma": [
+   {
+    "team": "somnathab3",
+    "clean": 99.55,
+    "goal": 100.0,
+    "intr": 0.0,
+    "area": 0.0056,
+    "sector": 0.0,
+    "ftime": 886.8935,
+    "submitted": "2026-11-26"
+   },
+   {
+    "team": "TEAM ROBIN",
+    "clean": 99.55,
+    "goal": 100.0,
+    "intr": 0.0,
+    "area": 0.0056,
+    "sector": 0.0,
+    "ftime": 887.9314,
+    "submitted": "2026-11-06"
+   },
+   {
+    "team": "Natasumushi",
+    "clean": 99.45,
+    "goal": 99.92,
+    "intr": 0.0,
+    "area": 0.0064,
+    "sector": 0.0,
+    "ftime": 957.2558,
+    "submitted": "2026-11-25"
+   },
+   {
+    "team": "IASL",
+    "clean": 99.34,
+    "goal": 99.68,
+    "intr": 0.0008,
+    "area": 0.0039,
+    "sector": 0.0,
+    "ftime": 980.3556,
+    "submitted": "2026-10-24"
+   },
+   {
+    "team": "solomon00003",
+    "clean": 99.2,
+    "goal": 99.96,
+    "intr": 0.0028,
+    "area": 0.0079,
+    "sector": 0.0,
+    "ftime": 904.7899,
+    "submitted": "2026-11-29"
+   },
+   {
+    "team": "ThinkTUWien<br><small>SAC policy + symbolic safety layer (deployment only)</small>",
+    "clean": 99.02,
+    "goal": 99.47,
+    "intr": 0.0024,
+    "area": 0.0037,
+    "sector": 0.0,
+    "ftime": 1002.2199,
+    "submitted": "2026-11-23"
+   },
+   {
+    "team": "Smart",
+    "clean": 98.11,
+    "goal": 98.86,
+    "intr": 0.006,
+    "area": 0.0051,
+    "sector": 0.0001,
+    "ftime": 1107.2891,
+    "submitted": "2026-10-17"
+   }
+  ]
+ }
+}
