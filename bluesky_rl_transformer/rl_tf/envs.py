@@ -400,6 +400,7 @@ class FlightEnv:
             st["off"] = 0
             h.clear()
         plan = None
+        reason = None                                  # reason of the route plan (goal rescue)
         prog = dist_nm                                 # progress measure: straight goal distance (NM), as before
         if not st["off"]:
             g = self._geom[a]
@@ -411,6 +412,7 @@ class FlightEnv:
             (nx, ny), plen = self._plan_route(zones, g, margin, look, a)
             why = st.setdefault("why", {})
             why[_route.LAST_REASON[0]] = why.get(_route.LAST_REASON[0], 0) + 1
+            reason = _route.LAST_REASON[0]
             plan = (nx, ny, gx, gy)
             ff = float(self.v2.get("mask_route_fast", 0.0))
             if ff > 0.0:                               # a long route for the time left: fly faster (2026-11-25)
@@ -441,6 +443,17 @@ class FlightEnv:
                 st["n_off"] = st.get("n_off", 0) + 1
                 st["off_until"] = st["dec"] + cool
                 st["lvl"] = 0
+        K = float(self.v2.get("mask_rescue", 0.0))
+        if K > 0.0:                                    # goal rescue (2026-11-29): see rl_tf/heading_mask.py
+            fx = self._goal_fix.get(a)
+            if fx is not None and not fx.get("cross") and not fx.get("crossed") and \
+                    (st["off"] or reason in ("no_path", "near_fail")):
+                import bluesky as bs
+                i_ = bs.traf.id2idx(self._ac_id(a))
+                gs_ = max(float(bs.traf.gs[i_]), 50.0) if i_ >= 0 else 150.0
+                left_km = float(self._geom[a].get("time_left", 1.0)) * float(self.env.unwrapped.episode_time_limit) * gs_ / 1000.0
+                if left_km < K * dist_nm * NM2KM:      # the time left is short for the straight distance
+                    fx["cross"] = fx["rescue"] = True
         if st["off"]:
             getattr(self, "_claims", {}).pop(a, None)  # no route: no passage claim (one-way rule)
             return qdr, dist_nm
@@ -708,7 +721,7 @@ class FlightEnv:
                                                 tas, rate, goal_km, intr, float(v2["mask_fb2_dv_ms"]),
                                                 los_first=bool(rules & 2), yield_slow=bool(rules & 4) and gives_way,
                                                 los_km=float(v2.get("mask_trap_los_nm", 5.0)) * NM2KM,
-                                                no_exit=bool(v2.get("mask_trap_noexit", 0)))
+                                                no_exit=int(v2.get("mask_trap_noexit", 0)))
                 self._fb2_spd[a] = spd
                 if lvl >= 1.0 and tight == 2:          # no free and separated heading: the weaker static test first
                     t_off = choose_tight(geo, goal_rel, req, cur_off, G, v2["mask_step_deg"], tas, rate, intr,
@@ -1283,6 +1296,10 @@ class FlightEnv:
                                     cluster_yields=float(st.get("cyield", 0)), trap_holds=float(st.get("thold", 0)))
                 if v2.get("mask_sector_back", 0):
                     infos[a]["sector_back"] = float(st.get("sec_back", 0))
+                if int(v2.get("mask_area_goal", 0)) >= 2 or v2.get("mask_rescue", 0.0):   # crossings (not scored)
+                    fx_ = self._goal_fix.get(a, {})
+                    infos[a].update(area_cross=float(bool(fx_.get("crossed"))),
+                                    goal_rescue=float(bool(fx_.get("crossed") and fx_.get("rescue"))))
         if self.v2["heading_mask"] and self.v2.get("mask_jepa_tie", 0.0):   # JEPA tie-breaker counts (not scored)
             for a in obs:
                 st = self._mask_stats.get(a, {})
@@ -1342,12 +1359,21 @@ class FlightEnv:
                 if fx.get("cross") and not fx.get("crossed"):     # last resort: leave out the areas on the straight line
                     from .route import segments_free
                     gq = frame([goal])[0].reshape(1, 2)
+                    n_ex = len(fx["exempt"])
                     for i, z in enumerate(zones):
                         zz = np.asarray(z, dtype=np.float64).reshape(-1, 2)
                         if not segments_free(np.zeros((1, 2)), gq, zz, np.roll(zz, -1, axis=0))[0] or \
                                 points_in_polygon(gq, zz)[0]:
                             fx["exempt"].add(i)
-                    fx["crossed"] = True
+                    if fx.get("rescue") and len(fx["exempt"]) == n_ex:   # goal rescue: no area on the line, the
+                        fx["cross"] = fx["rescue"] = False               # test stays active for later decisions
+                    else:
+                        fx["crossed"] = True
+                        if fx.get("rescue"):           # goal rescue: the route comes back (first option, new window)
+                            rs = self._route_stats.get(a)
+                            if rs is not None and rs.get("off"):
+                                rs["off"], rs["opt"], rs["lvl"] = 0, 0, 0
+                                rs["hist"].clear()
                 zones = [z for i, z in enumerate(zones) if i not in fx["exempt"]]
                 goal = fx["eff"] or goal
             if self.zone_margin_km > 0.0:
@@ -1520,7 +1546,7 @@ def metrics_row(info, ep_return):
         for k in ("trap_keep", "trap_yield", "trap_area", "trap_flip"):
             row[k] = float(info.get(k, 0.0))
         for k in ("orbit_breaks", "orbit_route_on", "orbit_sticky", "cluster_yields", "trap_holds", "jepa_decisions",
-                  "jepa_ties", "jepa_gap_sum", "sector_back"):        # rules of 2026-11-26
+                  "jepa_ties", "jepa_gap_sum", "sector_back", "area_cross", "goal_rescue"):   # rules of 2026-11-26 / 29
             if k in info:
                 row[k] = float(info[k])
     if "route_via" in info:                            # route around the areas on (2026-11-22), not scored

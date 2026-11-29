@@ -26,7 +26,7 @@ MASK_KEYS = ["heading_mask", "mask_shadow", "mask_free_n", "mask_trap_share", "m
              "mask_route_obs", "mask_speed_floor", "mask_starboard", "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req", "reward_goal",
              "mask_hold", "mask_area_goal", "mask_order", "mask_route_sector_km", "mask_tight", "mask_route_gap_km", "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km", "mask_wm", "mask_oneway_hold", "mask_goal_slow", "mask_oneway_wait", "mask_cross_share", "mask_sector_margin_km", "mask_cross_persist", "mask_oneway_slow", "mask_oneway_swap", "mask_oneway_orbit", "mask_route_fast",
              "mask_orbit_break", "mask_orbit_hold", "mask_cluster_yield", "mask_trap_hold",
-             "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_jepa_tie", "mask_jepa_prog", "mask_route_levels", "mask_route_hyst", "mask_trap_noexit", "mask_sector_back",
+             "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_jepa_tie", "mask_jepa_prog", "mask_route_levels", "mask_route_hyst", "mask_trap_noexit", "mask_sector_back", "mask_rescue",
              "mask_near_floor_nm"]
 MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_free_n=0, mask_trap_share=-1.0, mask_route_off_penalty=0.0, mask_trap_rules=0, mask_trap_prio=0, mask_trap_los_nm=5.0, mask_dist_km=9.6, mask_step_deg=10.0, mask_margin_km=0.0, mask_sector=1,
                      mask_mode="ray", mask_intruders=0, mask_intr_nm=5.5, mask_intr_horizon_s=120.0,
@@ -40,7 +40,7 @@ MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_free_n=0, mask_trap_sha
                      mask_orbit_break=0, mask_orbit_hold=12, mask_cluster_yield=0.0, mask_trap_hold=0.0,
                      mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0, mask_orbit_clear_km=0.0, mask_jepa_tie=0.0,
                      mask_jepa_prog=0.0, mask_route_levels=4, mask_route_hyst=0.0, mask_trap_noexit=0,
-                     mask_sector_back=0, mask_near_floor_nm=0.0)
+                     mask_sector_back=0, mask_near_floor_nm=0.0, mask_rescue=0.0)
 # Hail Mary (2026-11-25, MA diagnosis on 13 / 17 with claude_tools/hm_diag.py):
 # mask_hold: commitment. Diagnosis: in 76 of 77 losses of separation both aircraft saw the conflict 70-130 s before,
 #   but the policy request changed side at each decision and the mask moved the heading by the least angle each time,
@@ -103,6 +103,12 @@ MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_free_n=0, mask_trap_sha
 #   again for that decision (grid 11: with N = 100 the wait made sector exits, 2 -> 14 flights on seed 13).
 # mask_sector_margin_km: the mask keeps this distance from the sector edge (the edge moved inward), as mask_margin_km
 #   does for the areas. Inside the margin band the real edge is used.
+# mask_rescue K (2026-11-29, goal rescue; needs mask_area_goal >= 1): the crossing of mask_area_goal 2 also for an
+#   aircraft with the route off or with no route plan (no_path / near_fail), where the test of mask_area_goal 2
+#   cannot fire. Test: (time left x ground speed) < K x straight distance to the goal. Then the areas on the straight
+#   line to the goal are left out for this aircraft, and a route that was off comes back. If no area is on the line,
+#   nothing changes and the test stays active. Diagnosis (13 / 17 / 7 / 11, MA final): about half of the goal misses
+#   end with the route off. 0 = off (identity).
 # mask_cross_persist N: mask_area_goal 2 crosses only after the "cannot reach" test held for N route plans in a row
 #   (2 plans per decision). Grid 11: without it the test fired on short spikes of the route length and 9 clean
 #   flights (flight time 1300-2400 s) entered areas.
@@ -415,6 +421,9 @@ def add_mask_args(p, from_checkpoint=False):
                         "aircraft can still fly (default 0.9; grid 9: 0.9 crossed flights that were clean)." + src)
     p.add_argument("--mask-sector-margin-km", type=float, default=d("mask_sector_margin_km"),
                    help="The mask sees the sector edge moved inward by this margin (km); 0 = the real edge." + src)
+    p.add_argument("--mask-rescue", type=float, default=d("mask_rescue"),
+                   help="Goal rescue: with the route off or no route plan, cross the areas on the straight line to the "
+                        "goal when time left x ground speed < this value x straight goal distance (0 = off)." + src)
     p.add_argument("--mask-cross-persist", type=int, default=d("mask_cross_persist"),
                    help="mask_area_goal 2: route plans in a row with the cannot-reach test true before the crossing." + src)
     p.add_argument("--mask-oneway-slow", type=int, choices=[0, 1], default=d("mask_oneway_slow"),
@@ -446,10 +455,11 @@ def add_mask_args(p, from_checkpoint=False):
                    help="Route options of the budget rule: 4 = margin, / 2, / 4 (default); 5 adds / 8; 6 adds / 16." + src)
     p.add_argument("--mask-route-hyst", type=float, default=d("mask_route_hyst"),
                    help="A route plan fits only if it is not longer than this value x the last plan + 20 km (0 = off)." + src)
-    p.add_argument("--mask-trap-noexit", type=int, choices=[0, 1], default=d("mask_trap_noexit"),
+    p.add_argument("--mask-trap-noexit", type=int, choices=[0, 1, 2], default=d("mask_trap_noexit"),
                    help="2026-11-26 (MA port of the SA rule I1 variant 6), with --mask-trap-rules 2: 1 = the trap "
                         "fallback takes a heading that is not statically free only if its path stays in the sector "
-                        "(an area entry only, never a sector exit)." + src)
+                        "(an area entry only, never a sector exit). 2 = a sector exit is taken only if no area entry "
+                        "with separation exists, and before a heading with a predicted loss of separation." + src)
     p.add_argument("--mask-sector-back", type=int, choices=[0, 1], default=d("mask_sector_back"),
                    help="2026-11-26 (MA port of the SA option): 1 = while the own aircraft is outside the sector, the "
                         "request of the policy is replaced by the goal (or route) direction; the mask then acts on "
@@ -848,6 +858,8 @@ def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
     3   nothing: the longest free path (as fb2 rule 3).
     yield_slow: the lower speed is tested first, and levels >= 2 use the speed action -1.
     no_exit (mask_trap_noexit, 2026-11-26): level 1 takes only headings whose path stays in the sector.
+    no_exit 2 (2026-11-27): as 1, and the headings that leave the sector (separation >= sep_km) are level 1.5: after
+        an area entry, before a predicted loss of separation (no_exit 1 drops them and so adds intrusions).
     Returns (offset deg, speed action -1 / 0 / +1, level)."""
     if geo is None:
         geo = ([], None)
@@ -878,6 +890,8 @@ def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
                 key = (0.5, -sep[k], rank, abs(_wrap(cand[k] - cur_off)))
             elif sep_ok and los_first and in_sec[k]:
                 key = (1.0, -d[k], rank, abs(_wrap(cand[k] - req_off)))
+            elif sep_ok and los_first and int(no_exit) == 2:     # 2026-11-27: a sector exit, but before a predicted LoS
+                key = (1.5, -d[k], rank, abs(_wrap(cand[k] - req_off)))
             elif ok_s[k]:
                 key = (2.0, -sep[k], rank, abs(_wrap(cand[k] - cur_off)))
             else:

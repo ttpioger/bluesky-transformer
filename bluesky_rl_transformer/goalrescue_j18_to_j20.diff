@@ -1,0 +1,122 @@
+--- j18/bluesky_rl_transformer/rl_tf/envs.py	2026-11-27 04:03:08.168492586 +0100
++++ j20/bluesky_rl_transformer/rl_tf/envs.py	2026-11-29 18:13:32.502125243 +0100
+@@ -400,6 +400,7 @@
+             st["off"] = 0
+             h.clear()
+         plan = None
++        reason = None                                  # reason of the route plan (goal rescue)
+         prog = dist_nm                                 # progress measure: straight goal distance (NM), as before
+         if not st["off"]:
+             g = self._geom[a]
+@@ -411,6 +412,7 @@
+             (nx, ny), plen = self._plan_route(zones, g, margin, look, a)
+             why = st.setdefault("why", {})
+             why[_route.LAST_REASON[0]] = why.get(_route.LAST_REASON[0], 0) + 1
++            reason = _route.LAST_REASON[0]
+             plan = (nx, ny, gx, gy)
+             ff = float(self.v2.get("mask_route_fast", 0.0))
+             if ff > 0.0:                               # a long route for the time left: fly faster (2026-11-25)
+@@ -441,6 +443,17 @@
+                 st["n_off"] = st.get("n_off", 0) + 1
+                 st["off_until"] = st["dec"] + cool
+                 st["lvl"] = 0
++        K = float(self.v2.get("mask_rescue", 0.0))
++        if K > 0.0:                                    # goal rescue (2026-11-29): see rl_tf/heading_mask.py
++            fx = self._goal_fix.get(a)
++            if fx is not None and not fx.get("cross") and not fx.get("crossed") and \
++                    (st["off"] or reason in ("no_path", "near_fail")):
++                import bluesky as bs
++                i_ = bs.traf.id2idx(self._ac_id(a))
++                gs_ = max(float(bs.traf.gs[i_]), 50.0) if i_ >= 0 else 150.0
++                left_km = float(self._geom[a].get("time_left", 1.0)) * float(self.env.unwrapped.episode_time_limit) * gs_ / 1000.0
++                if left_km < K * dist_nm * NM2KM:      # the time left is short for the straight distance
++                    fx["cross"] = fx["rescue"] = True
+         if st["off"]:
+             getattr(self, "_claims", {}).pop(a, None)  # no route: no passage claim (one-way rule)
+             return qdr, dist_nm
+@@ -1283,6 +1296,10 @@
+                                     cluster_yields=float(st.get("cyield", 0)), trap_holds=float(st.get("thold", 0)))
+                 if v2.get("mask_sector_back", 0):
+                     infos[a]["sector_back"] = float(st.get("sec_back", 0))
++                if int(v2.get("mask_area_goal", 0)) >= 2 or v2.get("mask_rescue", 0.0):   # crossings (not scored)
++                    fx_ = self._goal_fix.get(a, {})
++                    infos[a].update(area_cross=float(bool(fx_.get("crossed"))),
++                                    goal_rescue=float(bool(fx_.get("crossed") and fx_.get("rescue"))))
+         if self.v2["heading_mask"] and self.v2.get("mask_jepa_tie", 0.0):   # JEPA tie-breaker counts (not scored)
+             for a in obs:
+                 st = self._mask_stats.get(a, {})
+@@ -1342,12 +1359,21 @@
+                 if fx.get("cross") and not fx.get("crossed"):     # last resort: leave out the areas on the straight line
+                     from .route import segments_free
+                     gq = frame([goal])[0].reshape(1, 2)
++                    n_ex = len(fx["exempt"])
+                     for i, z in enumerate(zones):
+                         zz = np.asarray(z, dtype=np.float64).reshape(-1, 2)
+                         if not segments_free(np.zeros((1, 2)), gq, zz, np.roll(zz, -1, axis=0))[0] or \
+                                 points_in_polygon(gq, zz)[0]:
+                             fx["exempt"].add(i)
+-                    fx["crossed"] = True
++                    if fx.get("rescue") and len(fx["exempt"]) == n_ex:   # goal rescue: no area on the line, the
++                        fx["cross"] = fx["rescue"] = False               # test stays active for later decisions
++                    else:
++                        fx["crossed"] = True
++                        if fx.get("rescue"):           # goal rescue: the route comes back (first option, new window)
++                            rs = self._route_stats.get(a)
++                            if rs is not None and rs.get("off"):
++                                rs["off"], rs["opt"], rs["lvl"] = 0, 0, 0
++                                rs["hist"].clear()
+                 zones = [z for i, z in enumerate(zones) if i not in fx["exempt"]]
+                 goal = fx["eff"] or goal
+             if self.zone_margin_km > 0.0:
+@@ -1520,7 +1546,7 @@
+         for k in ("trap_keep", "trap_yield", "trap_area", "trap_flip"):
+             row[k] = float(info.get(k, 0.0))
+         for k in ("orbit_breaks", "orbit_route_on", "orbit_sticky", "cluster_yields", "trap_holds", "jepa_decisions",
+-                  "jepa_ties", "jepa_gap_sum", "sector_back"):        # rules of 2026-11-26
++                  "jepa_ties", "jepa_gap_sum", "sector_back", "area_cross", "goal_rescue"):   # rules of 2026-11-26 / 29
+             if k in info:
+                 row[k] = float(info[k])
+     if "route_via" in info:                            # route around the areas on (2026-11-22), not scored
+--- j18/bluesky_rl_transformer/rl_tf/heading_mask.py	2026-11-27 04:03:08.175494981 +0100
++++ j20/bluesky_rl_transformer/rl_tf/heading_mask.py	2026-11-29 18:13:32.508124877 +0100
+@@ -26,7 +26,7 @@
+              "mask_route_obs", "mask_speed_floor", "mask_starboard", "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req", "reward_goal",
+              "mask_hold", "mask_area_goal", "mask_order", "mask_route_sector_km", "mask_tight", "mask_route_gap_km", "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km", "mask_wm", "mask_oneway_hold", "mask_goal_slow", "mask_oneway_wait", "mask_cross_share", "mask_sector_margin_km", "mask_cross_persist", "mask_oneway_slow", "mask_oneway_swap", "mask_oneway_orbit", "mask_route_fast",
+              "mask_orbit_break", "mask_orbit_hold", "mask_cluster_yield", "mask_trap_hold",
+-             "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_jepa_tie", "mask_jepa_prog", "mask_route_levels", "mask_route_hyst", "mask_trap_noexit", "mask_sector_back",
++             "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_jepa_tie", "mask_jepa_prog", "mask_route_levels", "mask_route_hyst", "mask_trap_noexit", "mask_sector_back", "mask_rescue",
+              "mask_near_floor_nm"]
+ MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_free_n=0, mask_trap_share=-1.0, mask_route_off_penalty=0.0, mask_trap_rules=0, mask_trap_prio=0, mask_trap_los_nm=5.0, mask_dist_km=9.6, mask_step_deg=10.0, mask_margin_km=0.0, mask_sector=1,
+                      mask_mode="ray", mask_intruders=0, mask_intr_nm=5.5, mask_intr_horizon_s=120.0,
+@@ -40,7 +40,7 @@
+                      mask_orbit_break=0, mask_orbit_hold=12, mask_cluster_yield=0.0, mask_trap_hold=0.0,
+                      mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0, mask_orbit_clear_km=0.0, mask_jepa_tie=0.0,
+                      mask_jepa_prog=0.0, mask_route_levels=4, mask_route_hyst=0.0, mask_trap_noexit=0,
+-                     mask_sector_back=0, mask_near_floor_nm=0.0)
++                     mask_sector_back=0, mask_near_floor_nm=0.0, mask_rescue=0.0)
+ # Hail Mary (2026-11-25, MA diagnosis on 13 / 17 with claude_tools/hm_diag.py):
+ # mask_hold: commitment. Diagnosis: in 76 of 77 losses of separation both aircraft saw the conflict 70-130 s before,
+ #   but the policy request changed side at each decision and the mask moved the heading by the least angle each time,
+@@ -103,6 +103,12 @@
+ #   again for that decision (grid 11: with N = 100 the wait made sector exits, 2 -> 14 flights on seed 13).
+ # mask_sector_margin_km: the mask keeps this distance from the sector edge (the edge moved inward), as mask_margin_km
+ #   does for the areas. Inside the margin band the real edge is used.
++# mask_rescue K (2026-11-29, goal rescue; needs mask_area_goal >= 1): the crossing of mask_area_goal 2 also for an
++#   aircraft with the route off or with no route plan (no_path / near_fail), where the test of mask_area_goal 2
++#   cannot fire. Test: (time left x ground speed) < K x straight distance to the goal. Then the areas on the straight
++#   line to the goal are left out for this aircraft, and a route that was off comes back. If no area is on the line,
++#   nothing changes and the test stays active. Diagnosis (13 / 17 / 7 / 11, MA final): about half of the goal misses
++#   end with the route off. 0 = off (identity).
+ # mask_cross_persist N: mask_area_goal 2 crosses only after the "cannot reach" test held for N route plans in a row
+ #   (2 plans per decision). Grid 11: without it the test fired on short spikes of the route length and 9 clean
+ #   flights (flight time 1300-2400 s) entered areas.
+@@ -415,6 +421,9 @@
+                         "aircraft can still fly (default 0.9; grid 9: 0.9 crossed flights that were clean)." + src)
+     p.add_argument("--mask-sector-margin-km", type=float, default=d("mask_sector_margin_km"),
+                    help="The mask sees the sector edge moved inward by this margin (km); 0 = the real edge." + src)
++    p.add_argument("--mask-rescue", type=float, default=d("mask_rescue"),
++                   help="Goal rescue: with the route off or no route plan, cross the areas on the straight line to the "
++                        "goal when time left x ground speed < this value x straight goal distance (0 = off)." + src)
+     p.add_argument("--mask-cross-persist", type=int, default=d("mask_cross_persist"),
+                    help="mask_area_goal 2: route plans in a row with the cannot-reach test true before the crossing." + src)
+     p.add_argument("--mask-oneway-slow", type=int, choices=[0, 1], default=d("mask_oneway_slow"),
