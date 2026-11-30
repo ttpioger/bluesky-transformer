@@ -1,4 +1,4 @@
-# Caption: `jepa_method.png` / `.pdf`
+# Caption: `jepa_method.png`
 
 **Figure: Shield-Aware Predictive Training (SAPT; code name of the arm: `shtfcf`). Multi-agent, 1 M training steps from `sa_route_ft_final`.**
 

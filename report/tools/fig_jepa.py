@@ -3,7 +3,7 @@ shtfcf has the best MA result without the shield and needs the shield least).
 
 Style of report/tools/fig_observation.py (council): matplotlib only, no legend and no long text in the image
 (the caption explains all symbols), same token colours and order as obs_egocentric, JEPA parts #17becf,
-training-only parts dashed. Output: report/figures/jepa_method.png (dpi 200) + .pdf + .json.
+training-only parts dashed. Output: report/figures/jepa_method.png (dpi 200) + .json (PNG only, user rule).
 Facts (checkpoint args of runs/jepa_shtfcf/models/jepa_shtfcf.pt; scripts/train.py of snapshot j6):
   60 input tokens (route_token 0: the route point is in the goal token), encoder 3 layers / width 128 / 4 heads,
   heads read encoder token outputs + executed action, horizons k = 1, 3, counterfactual weights 1 (intrusion cost) and 10 (trap),
@@ -113,7 +113,6 @@ ax.text(75.5, 21.0, "gradient into the encoder:\nat most 0.2 $\\times$ PPO gradi
 
 OUT.mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "jepa_method.png", dpi=200)
-fig.savefig(OUT / "jepa_method.pdf")
 meta = dict(figure="jepa_method", model="tpioger/jepa/runs/jepa_shtfcf/models/jepa_shtfcf.pt (1M MA steps from sa_route_ft_final)",
             route_token=0, tokens=60, horizons=[1, 3], grad_ratio=0.2, cf_coef=1.0, trap_cf_coef=10.0,
             shadow_cost=dict(angle_weight=1.0, fallback=0.5), lagrangian="restricted_area_events:0.02,intrusion_events:0.005")
