@@ -4,6 +4,7 @@
 |---|---|
 | `SUMMARY.md` | Final designs, MA path to 0 intrusions, hindsight analysis, rejected options, SA choice, JEPA study, branching data, pitfalls |
 | `THREE_SEED_TABLES.md` | Seeds 7 / 11 / 42 for all main sets (policy alone, shields, previous and final sets, JEPA) |
+| `MA_LEVERS_NEGATIVE.md` | Escape-heading check, weaker rescue, speed floor: all fail (negative results) |
 | `GOAL_RESCUE.md` | MA goal rescue: tuning 13 / 17, choice 7 / 11, seed 42; paired tables |
 | `LEADERBOARD.md` | Placement under the board ranking and under the user rank order |
 | `RESULTS_TABLE.md` | Running log of all result tables with job IDs |

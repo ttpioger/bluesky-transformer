@@ -121,3 +121,17 @@ See `THREE_SEED_TABLES.md` (built with `tools/final_tables.py`).
 ## 7. Goal rescue (MA)
 
 See `GOAL_RESCUE.md`.
+
+## 8. Levers after the goal rescue (MA, 2026-11-30): all fail
+
+Aim: beat the third place on area, sector and time. Details: `MA_LEVERS_NEGATIVE.md` (jobs 214737-214740, 214950/1).
+| Lever | Result on seeds 13 / 17 (x2000, paired) |
+|---|---|
+| Escape-heading check (j22) | adds intrusions (10 pairs in 10 runs, reference 0); sector about -15 %, not clear |
+| Weaker goal rescue | area -3 to -12 % only without the rescue, then goal misses 11 / 15 on seed 17 (limit 6) |
+| Speed floor | time change below 1 s (the policy already flies at full speed); one more intrusion pair |
+
+Area split of the final (events, seeds 13 / 17): start inside an area 66 / 117, cross rule 70 / 104, trap fallback 39 / 61, other 37 / 24.
+Area below 0.0064 with goal >= 99.93 % is not reachable with these levers. The time gap (983 against 957 s) is path length.
+Node effect: the final has one intrusion pair on seed 13 on gpu30 (EPYC 9534) and 0 on gpu16. "0 intrusions" holds for the seed-42 run on its node, not on every node.
+Side finding: BlueSky rejects a heading command at rare times (NaN heading, "txt2hdg needs either a float"); also in sets without the new flags. Cause not examined.
