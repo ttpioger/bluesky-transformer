@@ -23,7 +23,7 @@ Dashed cyan parts are the prediction heads. They are used in training only. Each
 - The **trap head** predicts the change of the free-heading share. This share is the part of 9 test headings that the shield leaves free.
 - A **counterfactual term** compares the risk of $a_t$ with the mean risk of other policy actions. The intrusion risk goes into the cost advantage, with weight 1. The trap risk goes into the reward advantage, with weight 10.
 
-The gradient of the head losses reaches the encoder at 0.2 times the PPO gradient norm. Thus the heads shape how the encoder reads the lidar and the aircraft tokens.
+The gradient of the head losses reaches the encoder at most at 0.2 times the PPO gradient norm (logged share: median 0.10 to 0.15). Thus the heads shape how the encoder reads the lidar and the aircraft tokens.
 
 The **shadow shield** (grey) computes its correction of $a_t$ but does not act: $a_t$ flies unchanged. Its cost is the corrected angle / 90° per decision, plus 0.5 per fallback. It also gives the target of the trap head.
 

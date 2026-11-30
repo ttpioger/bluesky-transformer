@@ -109,7 +109,7 @@ arrow((52.3, 32.0), (52.3, 47.0), color=J, dashed=True, rad=-0.35)
 arrow((73.4, 32.0), (73.4, 15.5), color=J, dashed=True, lw=1.8)
 ax.plot([72.4, 73.4], [32.0, 32.0], color=J, lw=1.8, ls="--"); ax.plot([72.4, 73.4], [41.5, 41.5], color=J, lw=1.8, ls="--")
 ax.plot([73.4, 73.4], [32.0, 41.5], color=J, lw=1.8, ls="--")
-ax.text(75.5, 21.0, "gradient into the encoder:\n0.2 $\\times$ PPO gradient norm", color=J, fontsize=9, va="center")
+ax.text(75.5, 21.0, "gradient into the encoder:\nat most 0.2 $\\times$ PPO gradient norm", color=J, fontsize=9, va="center")
 
 OUT.mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "jepa_method.png", dpi=200)
