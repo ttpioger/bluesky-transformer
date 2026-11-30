@@ -1,251 +1,156 @@
-"""Heading mask for restricted areas and the sector edge (2026-11-21).
+"""The shield of the final multi-agent method (set GRAB_s10p6_k15): rules that check and correct the heading that
+the policy requests, at each decision (10 s) and for each aircraft.
 
-The policy action a[0] in [-1, 1] commands the heading goal bearing + a[0] * goal_offset_deg (action_map "goal").
-The mask looks along that heading from the own position. If a restricted area (or, with sector=True, the sector
-edge) is nearer than dist_km on that line, the heading is blocked. Then the mask moves the command to the nearest
-allowed offset of the grid -G, -G + step, ..., +G (G = goal_offset_deg). Equal distance: the side nearer to the
-current heading. All grid offsets blocked: the offset with the largest free distance (fallback).
-Only static geometry (areas, sector); other aircraft never block a heading. Speed is not changed.
-No mask when the own aircraft is inside a (mask) area. Outside the sector, the sector edge does not block.
-Near the goal: the block distance is min(dist_km, goal distance), so that an edge behind the goal (an area or the
-sector edge less than dist_km beyond the goal) does not block the direct path to the goal.
+The policy action a[0] in [-1, 1] requests the heading "reference bearing + a[0] * goal_offset_deg". The reference
+bearing is the bearing to the next point of the route around the restricted areas (rl_tf/route.py), or to the goal.
+The shield tests the requested heading. If the test fails, it flies the nearest heading of a grid (step STEP_DEG)
+that passes. The speed action changes only in the cases given below.
+
+Tests of a heading (arc mode: along the predicted flight path, with the BlueSky turn rate):
+1. Static test: the path does not enter a restricted area (grown by mask_margin_km) and does not leave the sector
+   within mask_dist_km. Dead-end test (mask_deadend_km): the path is free for a longer distance, or a full turning
+   circle is free after the next decision interval.
+2. Traffic test (mask_intruders): the predicted distance to each other aircraft stays above INTR_NM over
+   INTR_HORIZON_S. The other aircraft are predicted along their last commanded heading (mask_intent).
+3. Preference (mask_pref_nm): among the headings that pass, one with a larger predicted distance is taken first.
+Trap (no grid heading passes): the trap fallback searches the full circle and three own speeds (mask_fb2), with the
+ranks of mask_trap_rules and the weaker turning-circle test of mask_tight.
+
+Rules around the route (rl_tf/envs.py): route options and progress guard (mask_route_budget, mask_route_guard), one-way
+rule for narrow passages (mask_route_oneway_km, mask_oneway_orbit), goals inside or behind areas (mask_area_goal,
+mask_rescue), limit-orbit breaker (mask_orbit_*), slow turn near the goal (mask_goal_slow).
 
 Frame: own aircraft at the origin, x = nose, y = starboard, km (rl_tf/lidar.py). Angles in degrees, positive =
-starboard. Offsets are relative to the goal bearing; goal_rel_deg = goal bearing minus own heading.
+starboard. Offsets are relative to the reference bearing; goal_rel_deg = reference bearing minus own heading.
 """
 from __future__ import annotations
 import numpy as np
 from .lidar import ray_segments, polygon_edges, points_in_polygon, inflate_polygon
 
-MASK_KEYS = ["heading_mask", "mask_trap_rules", "mask_trap_los_nm", "mask_dist_km", "mask_margin_km", "mask_mode",
-    "mask_intruders", "mask_route", "mask_route_km", "mask_fb2", "mask_route_progress", "mask_route_obs",
-    "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req", "mask_area_goal", "mask_tight",
-    "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km", "mask_goal_slow",
-    "mask_cross_share", "mask_cross_persist", "mask_oneway_orbit", "mask_orbit_break", "mask_orbit_hold",
-    "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_rescue",
-    "mask_near_floor_nm"]
-MASK_DEFAULTS = dict(heading_mask=0, mask_trap_rules=0, mask_trap_los_nm=5.0, mask_dist_km=9.6, mask_margin_km=0.0,
-    mask_mode="ray", mask_intruders=0, mask_route=0, mask_route_km=5.0, mask_fb2=0, mask_route_progress=0,
-    mask_route_obs=0, mask_intent=0, mask_near_nm=0.0, mask_pref_nm=0.0, mask_pref_req=0, mask_area_goal=0,
-    mask_tight=0, mask_route_budget=0.0, mask_route_guard=1, mask_deadend_km=0.0, mask_route_oneway_km=0.0,
-    mask_goal_slow=0, mask_cross_share=0.9, mask_cross_persist=0, mask_oneway_orbit=0, mask_orbit_break=0,
-    mask_orbit_hold=12, mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0, mask_orbit_clear_km=0.0,
-    mask_rescue=0.0, mask_near_floor_nm=0.0)
-# Hail Mary (2026-11-25, MA diagnosis on 13 / 17 with claude_tools/hm_diag.py):
-# mask_hold: commitment. Diagnosis: in 76 of 77 losses of separation both aircraft saw the conflict 70-130 s before,
-#   but the policy request changed side at each decision and the mask moved the heading by the least angle each time,
-#   so no lateral distance built up (the predicted separation fell at each decision until no heading was free). Also:
-#   with the route point behind the aircraft, the mask commanded a left and a right U-turn in turn and the aircraft
-#   flew straight into a dead end. With mask_hold, a heading that the mask chose (1: when traffic blocked the request,
-#   or the turn is larger than HOLD_BIG_DEG; 2: also when the request was free but marginal; 3: at every correction) stays the commanded heading (absolute) while it
-#   is free, until the turn is complete and the reference bearing is free with the preferred separation.
-# mask_intent 2: the other controlled aircraft are predicted along their full commanded heading (not clipped to
-#   d_heading), the trap fallback uses these tracks too, and a track ends at the goal of that aircraft (it is deleted).
-# mask_area_goal: (a) a path that reaches the goal capture circle is free from there on; (b) an area that holds the
-#   goal deeper than GOAL_DEEP_KM is left out for this aircraft (the entry cannot be avoided; the leaders reach
-#   100 % of the goals); a goal less deep, or within GOAL_NEAR_KM outside an area, gets an approach point on the
-#   open side; (c) inside an area the mask and the route stay on for the other areas (before: mask off).
-# mask_order 1: the aircraft with fewer statically free headings decide later (the others plan around them first).
-# mask_route_sector_km: the route keeps this distance from the sector edge. Diagnosis: 59 of 59 losses of separation
-#   (13 / 17, 1200 episodes) happened within 10 km of an area, most of them head-on in a passage 10-15 km wide between
-#   two areas or between an area and the sector edge, where two aircraft cannot pass. A larger mask_route_km closes
-#   the passages between areas (width < 1.8 x margin); this flag closes those along the sector edge.
-# mask_route_gap_km (W): the route does not use a passage narrower than W: the zone within W / 2 of two areas, or
-#   within W / 2 of an area and of the sector edge, is one more obstacle for the route planner (not for the mask and
-#   not in the observation). A zone that holds the aircraft or its goal is left out; if no path is found with the
-#   zones, the route is planned without them. Test of 2026-11-25 (13 / 17): a route margin of 12 km cut the
-#   intrusions by 40-60 % but added area entries and goal misses, because it also moves every corner pass outward.
-# mask_route_budget (f): the route must fit in the time that is left. Diagnosis (seed 17, 2026-11-25): 7 of 32 goal
-#   misses had the route on for the whole flight: the planner (margin 5 km) closes gaps narrower than 9 km and sent the
-#   aircraft around a whole group of areas (more than 450 km), so the flight ended at the 3000 s limit. With f > 0 the
-#   planner tries, in this order: passages closed (mask_route_gap_km), margin, margin / 2, margin / 4, and takes the
-#   first plan whose length is at most f x (time left x ground speed). An aircraft never goes back to an earlier
-#   option in the same flight (no alternation between two routes).
-# mask_route_guard: what the route progress guard does. 1 (default, as before): the route goes off for the rest of the
-#   flight. 0: no guard. 2: the route goes to its next option (margin, margin / 2, margin / 4; see mask_route_budget)
-#   with a new progress window, and goes off only after the last option. Diagnosis (13 / 17): the route was off before
-#   about half of the dead-end events (area entry or sector exit with no free heading in the full circle).
-# mask_deadend_km (L): a heading is statically free only if, in addition to the block-distance test, its path is free
-#   for L km or a full-rate turning circle is free after the next decision interval (the aircraft can still turn
-#   back). Diagnosis: dead ends between two areas or between an area and the sector edge; the 9.6 km test sees them
-#   too late to turn (a U-turn needs about 11 km). If no heading passes, the trap fallback works as before.
-# mask_route_oneway_km (W), MA: one-way rule for narrow passages (the zones of mask_route_gap_km, but closed only when
-#   needed). Each aircraft publishes, for each passage on its planned path, when it enters and leaves it and in which
-#   direction. If two aircraft would use one passage in opposite directions at the same time (ONEWAY_BUFFER_S), one
-#   has priority: the aircraft inside the passage, else the one that enters first (same time: lower callsign). The
-#   other one plans its route with this passage closed, if that route is not longer than 2 x its route + 50 km (and
-#   fits in the route budget); it keeps this choice while the first aircraft still claims the passage.
-#   mask_oneway_hold N (> 0): a passage that an aircraft left to another one stays closed for it for N decisions, and
-#   an aircraft starts at most ONEWAY_MAX_YIELDS such detours per flight. Diagnosis (13 / 17): in dense scenarios an
-#   aircraft changed between its route and the detour many times (up to 200 route changes) and missed its goal.
-# mask_area_goal 2: also the last resort for a goal that cannot be reached in the time left (the areas form a closed
-#   barrier, the way around is longer than CROSS_SHARE x the distance the aircraft can still fly): the areas on the
-#   straight line to the goal are left out for this aircraft. The flight is not clean in both cases (goal missed or
-#   area entry); goal reached ranks above area entries, and the leaders reach 100 % of the goals.
-# mask_goal_slow 1: within GOAL_SLOW_KM of the goal, with the goal more than GOAL_SLOW_DEG off the nose, the speed
-#   action is -1 (slower = smaller turn radius). Diagnosis: 4 of 29 goal misses (13 / 17) circled the goal at 5-7 km
-#   for up to 1900 s: at 166 m/s the turn radius (6.0 km) is larger than the capture radius (5 km).
-#   mask_oneway_wait N (> 0): an aircraft that must leave a passage to another one, but has no other route, waits:
-#   the passage is an obstacle for its mask (it cannot enter) until the other aircraft does not claim the passage
-#   any more; at most N decisions per flight. Diagnosis (13 / 17, candidate set): 14 of the 15 LoS left were inside
-#   a passage, with one aircraft that had to yield and had no other route.
-#   mask_oneway_wait < 0 (-N): as N, but in a trap (no free heading with the closed passage) the passage is open
-#   again for that decision (grid 11: with N = 100 the wait made sector exits, 2 -> 14 flights on seed 13).
-# mask_sector_margin_km: the mask keeps this distance from the sector edge (the edge moved inward), as mask_margin_km
-#   does for the areas. Inside the margin band the real edge is used.
-# mask_rescue K (2026-11-29, goal rescue; needs mask_area_goal >= 1): the crossing of mask_area_goal 2 also for an
-#   aircraft with the route off or with no route plan (no_path / near_fail), where the test of mask_area_goal 2
-#   cannot fire. Test: (time left x ground speed) < K x straight distance to the goal. Then the areas on the straight
-#   line to the goal are left out for this aircraft, and a route that was off comes back. If no area is on the line,
-#   nothing changes and the test stays active. Diagnosis (13 / 17 / 7 / 11, MA final): about half of the goal misses
-#   end with the route off. 0 = off (identity).
-# mask_cross_persist N: mask_area_goal 2 crosses only after the "cannot reach" test held for N route plans in a row
-#   (2 plans per decision). Grid 11: without it the test fired on short spikes of the route length and 9 clean
-#   flights (flight time 1300-2400 s) entered areas.
-# mask_oneway_slow 1: an aircraft that must leave a passage to another one and has no other route sends the speed
-#   action -1 (it arrives later; test of 2026-11-25).
-# mask_oneway_swap 1: an aircraft that must leave a passage to another one, but has no other route, asks that
-#   aircraft to take another route; if it has one, the roles change (the aircraft with another route gives way).
-#   If it has none either, the first rule stays. Diagnosis: 14 of 15 LoS left (13 / 17) had a yielding aircraft
-#   with no other route.
-# mask_oneway_orbit N: an aircraft that must leave a passage to another one, has no other route and is 80-500 s
-#   before the passage flies one full turn (ORBIT_STEPS decisions, request = 60 deg to starboard of its heading; the
-#   mask still checks each heading), at most N times per flight. It then enters about 220 s later.
-# mask_route_fast (f): when the planned route is longer than f x (time left x ground speed), the speed action is +1
-#   (the aircraft must fly faster to arrive in time). Diagnosis: goal misses behind a closed barrier of overlapping
-#   areas: the way around is 450-500 km, the policy flies about 160 m/s (480 km in 3000 s). The leaders reach 100 %
-#   of the goals with a mean flight time of 888-946 s (ours: 985 s).
-# Rules of 2026-11-26 (failure classes of the MA final set on 13 / 17, claude_tools/jepa_fail_classes.py):
-# mask_orbit_break (N): limit-orbit breaker. Diagnosis: 14 of 23 goal misses had the route off (progress guard); the
-#   policy then asked for a heading 85-89 deg off the goal bearing for minutes with all headings free, and the
-#   aircraft flew circles around the goal until the time limit. Rule: when the request stays at |offset| >=
-#   ORBIT_LIM_DEG for N decisions in a row, with at least ORBIT_FREE_SHARE of the grid headings free at each of them
-#   and a fall of the real goal distance below ORBIT_FALL_KM over the run, (a) a route that is off comes back (first
-#   route option, new progress window; the planner starts from the present position), (b) the request is the
-#   reference heading (offset 0: route point, else goal) for mask_orbit_hold decisions. The mask still checks each
-#   heading. Not during the full turn of mask_oneway_orbit.
-#   Options of the breaker (all need mask_orbit_break > 0; test of 13 / 17: the plain breaker fixed 9 of 23 goal misses):
-#   mask_orbit_sticky 1: after the first break of a flight, the request is the reference heading at every decision
-#     with ORBIT_FREE_SHARE of the headings free, until the flight ends (the policy request counts only in a conflict).
-#   mask_orbit_guard 1: break at the source: whenever the route is off (the progress guard fired) and
-#     ORBIT_FREE_SHARE of the headings are free, the route comes back and the hold starts, with no wait for the run.
-#   mask_orbit_deadline (F): when the way left (remaining route length, else goal distance) is longer than F x time
-#     left x ground speed, the request is the reference heading while ORBIT_FREE_SHARE of the headings are free, and
-#     the speed action is +1.
-#   mask_orbit_clear_km (D): no break, hold, sticky or deadline override at a decision with another aircraft within D.
-# mask_cluster_yield (F), MA: early yield in a cluster. Diagnosis: all 9 losses of separation had one aircraft in
-#   trap fallback, 8 of 9 near an area or the sector edge, 7 of 9 with a third aircraft within 20 km. Rule: when
-#   CLUSTER_MIN or more other aircraft are within CLUSTER_KM, this aircraft is not the one with the lowest aircraft
-#   index among them, and its share of free grid headings is below F, the speed action is -1 for this decision (it
-#   arrives later; the trap fallback keeps its own speed choice).
-# mask_trap_hold (S NM), MA, with mask_trap_rules 2: hold before enter. Before the trap fallback accepts an area
-#   entry or a sector exit (level 1 of choose_trap_fb3) and after the mask_tight test, take a heading that keeps a
-#   free turning circle (the aircraft can fly full turns in free space) with a predicted distance of at least S NM
-#   to every other aircraft (choose_trap_hold; the largest distance first).
-# mask_jepa_tie (T), learned-rules study H3 arm (d): JEPA as a tie-breaker inside the shield. The evaluation gives the
-#   shield a risk table per aircraft (rl_tf/aux_shield.RiskTableFn: violation heads, 6 and 12 decisions ahead). At a
-#   decision, among the grid headings that the rules allow (statically free, separation >= mask_intr_nm) and within
-#   JEPA_TIE_MAX_DEG of the reference bearing (the aircraft still makes progress), the shield takes the one with the
-#   lowest score if the score of the policy request is higher by more than T; else the request stays. Score = risk +
-#   mask_jepa_prog x (1 - cos(offset)) (progress term). The rules then act on that request as before (veto unchanged).
-# Route planner options of 2026-11-26. Diagnosis (planner trace of the goal misses on 13 / 17, jepa_route_dbg.py): the
-#   planner returns the first plan of its margin list. With the margin 1.25 km (last option of mask_route_budget) a
-#   passage of about 2 km between an area tip and the sector edge is closed, and the way around was 485 km against
-#   202 km through the passage (seed 17, episode 130): not reachable in the time left. The short plan came up only
-#   while the one-way rule closed another passage (the planner then went to a smaller margin), and the route jumped
-#   back to the long plan when that ended (111 -> 197 NM in one decision), then the progress guard switched it off.
-# mask_route_levels (N, default 4): count of route options of mask_route_budget / mask_route_guard 2. 4 = margin,
-#   margin / 2, margin / 4 (as before); 5 adds margin / 8, 6 adds margin / 16: tried only when the plans of the
-#   options before do not fit.
-# mask_route_hyst (H): a plan fits only if it is also not longer than H x the plan of the last decision +
-#   ROUTE_HYST_KM (no jump to a much longer route while a shorter option exists). 0 = off.
-ORBIT_LIM_DEG = 75.0
-ORBIT_FREE_SHARE = 15.0 / 19.0
-ORBIT_FALL_KM = 2.0
-ORBIT_STEPS = 23
-CROSS_SHARE = 0.9
-GOAL_SLOW_KM = 15.0
-GOAL_SLOW_DEG = 40.0
-ONEWAY_BUFFER_S = 60.0
-# mask_wm (file), MA: the shield predicts the other controlled aircraft with the learned predictor of rl_tf/wm_pred.py
-#   (trained on factual MA flights; gate result in the handoff) in place of the commanded-heading track. Beyond the
-#   horizon of the predictor: straight line with its last step. A track ends at the goal of that aircraft.
-# mask_tight: in a trap (no candidate passes the block-distance test and the traffic test), first try the candidates
-#   that pass a weaker static test: the path of the next decision interval is free and, after it, one of the two
-#   full-rate turning circles is free (the aircraft can still turn away). The block distance (9.6 km) is a comfort
-#   rule; the turning circle is the safety rule. In a passage 10-15 km wide, two aircraft can then move to opposite
-#   sides and pass. 1: before the full-circle fallback; 2: after its first rule (free heading in the full circle).
-TIGHT_T_S = 10.0          # decision interval used by the turning-circle test
-CAP_KM = 4.6              # goal capture radius used by the path check (competition: 5.0 km, sampled each second)
-TRAP_LOS_KM = 5.0 * 1.852  # mask_trap_rules: a predicted distance below this is a loss of separation (5 NM)
-TRAP_PAIR_KM = 40.0        # mask_trap_rules: two trapped aircraft within this distance share the trap
-GOAL_DEEP_KM = 3.5        # goal deeper than this inside an area: the area is left out for this aircraft
-GOAL_NEAR_KM = 1.5        # goal nearer than this to an area (outside): approach point moved to this distance
-# reward_goal (2026-11-24): "obs" = reward terms use the observed goal (route point while --mask-route-obs is on;
-# default, as all route models were trained); "real" = the real goal.
-# mask_pref_nm (2026-11-24): > 0 = among the free headings, prefer the nearest one with predicted separation >=
-# this (NM); blocking stays at mask_intr_nm. Diagnosis (SA exact, 13/17): 17 / 25 later LoS come after a trap that
-# follows a series of minimal corrections (6-7 per minute). mask_pref_req = 1: also move a free but marginal request
-# (separation < mask_pref_nm) to the nearest preferred heading, if one exists.
-# mask_near_nm (2026-11-24): > 0 = aircraft already nearer than mask_intr_nm stay in the traffic check with their own
-# threshold min(mask_near_nm, 0.98 x current distance) (before: left out). Diagnosis (SA, 13/17): later LoS about 10 s
-# after the start, from aircraft that start between 5.0 and 5.5 NM (not a start conflict, but ignored by the mask).
-# mask_intent (2026-11-24, MA): intent sharing. The other controlled aircraft are predicted along their latest
-# commanded heading (turn toward it at their turn rate, then straight), not along their current velocity. Scripted
-# aircraft (SA intruders) have no commanded heading: straight line as before.
-# mask_starboard (2026-11-24): right-hand rule in the mask choice: a free heading to port (left of the request) must be
-# this many degrees nearer to the request than one to starboard. Diagnosis (MA, 13/17): 76 % of the later LoS were
-# head-on between our own aircraft on routes; mirror-image escapes kept them on collision course.
-# mask_speed_floor (2026-11-24, test): the speed action is at least this value (-1 = off); fb2 speed in traps wins.
-# mask_route_obs (2026-11-24): the policy observes the route point as its goal while the route is active (see
-# FlightEnv._route_obs). Without it the observation and the action reference disagree.
-# mask_critic (2026-11-24): file of a learned safety critic (rl_tf/safety_critic.py); when the request is blocked, the
-# allowed heading with the lowest predicted risk (+ alpha x distance to the request) is executed. Hard rules unchanged.
-# mask_explore (data collection): probability of a random allowed heading when the request is blocked.
-# mask_critic_log: keep the critic features of each executed heading (env._critic_log).
-# mask_route_near (2026-11-23): start or goal inside an area grown by the margin: plan anyway; the path edges that
-# touch the start or the goal are checked against the real areas (before: the planner gave up -> no route).
-# mask_route_look_km (2026-11-23): pure-pursuit look-ahead along the route (0 = route.LOOKAHEAD_KM = 10 km). The A320
-# turn radius is ~11 km at 230 m/s and 25 deg bank, so a 10 km look-ahead can make the aircraft loop.
-# mask_route_progress (2026-11-23, test time): the route progress guard measures the remaining length of the planned
-# path, not the straight goal distance. Diagnosis (13 / 17): in most goal-missed flights the guard fired after exactly
-# 60 decisions while the aircraft followed a correct detour around a group of areas (straight distance not falling).
-# mask_route_escalate (2026-11-23, test time): when the progress guard fires, re-plan with a wider margin
-# (mask_route_km x 2, then x 3) before the route goes off. Video SA seed 73 (cooldown on): the route led into a narrow
-# gap between areas that the mask blocks (block distance 9.6 km > route margin 3 km); the aircraft circled there.
-# mask_route_cooldown (2026-11-23, test time): decisions the route stays off after the progress guard fires; then it
-# comes back with a fresh progress window. 0 = off for the rest of the flight (before). Diagnosis (lrd_avg5 + shield,
-# seeds 7 / 11): the route was off in 100 % of the flights that missed the goal (video SA seed 73: a traffic delay
-# early on switched the route off; later the aircraft circled behind a thin area until the time limit).
-# mask_speed (2026-11-23, test time, arc mode with intruders): when traffic (not the static geometry) blocks the
-# requested heading, first test the own speed -dv / +dv (dv = mask_fb2_dv_ms); if one makes the request free, keep the
-# heading and send that speed action for this decision (video SA seed 31: late conflict near the goal).
-# mask_fallback_penalty (2026-11-22, training): <= 0, reward per decision where all candidate headings are blocked
-# (mask fallback = the aircraft is trapped). 90 % of the area entries and later intrusions came after a fallback.
-# mask_proj_penalty (2026-11-22, shield distillation, training): <= 0, reward per decision that the mask corrects,
-# times |executed - requested offset| / goal_offset_deg (a 90 degree correction costs the full value). With
-# --mask-learn policy the policy learns to request safe headings itself, so that the mask is needed less.
-# mask_fb2 (2026-11-23, test time, arc mode): better trap fallback. Diagnosis (SA, lrd_avg5 + arcI + route3, seeds 7
-# and 11): 91-95 % of the flights with a later intrusion had a mask fallback. In a trap (no candidate within +-G free),
-# fb2 searches the full circle, tests the own speed - dv, + 0 and + dv (speed action -1, 0, +1 for this decision) and
-# also counts aircraft already nearer than mask_intr_nm, from FB2_NEAR_T0_S on (the heading that opens the distance).
-# mask_route (2026-11-22, test time, rl_tf/route.py): the reference bearing of action_map "goal" is the bearing to
-# the next point of the shortest path around the areas grown by mask_route_km (not the goal bearing). Works with or
-# without heading_mask; with the mask, the mask uses the same reference.
-# mask_intruders (2026-11-21, arc mode only): a candidate is also blocked if its predicted path comes nearer than
-# mask_intr_nm to the constant-velocity track of another aircraft within mask_intr_horizon_s. Aircraft already
-# nearer than mask_intr_nm at the decision do not block (that conflict exists already). If no candidate is free of
-# both: the statically free candidate with the largest separation, else the longest static free path (fallback).
-# mask_mode (2026-11-21): "ray" = the straight line along the target heading (first version).
-# "arc" = the predicted flight path: start on the current heading, turn at the BlueSky turn rate
-# (g * tan(bank) / TAS) toward the target heading, then straight. A candidate is blocked if this path enters a mask
-# area or leaves the sector within the block distance. Fallback: the longest free path. Sampling: ARC_DT_S seconds.
-ARC_DT_S = 2.0
+# The settings of the shield: (key, value of the final set = default, allowed values or None, text).
+# A flag (--mask-dist-km 12) changes one value for an ablation run. The final results use the defaults.
+FLAGS = [
+    ("heading_mask", 1, (0, 1), "1 = the shield is on. 0 = the policy flies alone (the route options stay)."),
+    ("mask_mode", "arc", ("ray", "arc"),
+     "arc = a heading is tested along the predicted flight path (turn at the BlueSky turn rate, then straight). "
+     "ray = along a straight line from the own position (first version; static test only)."),
+    ("mask_dist_km", 9.6, None,
+     "Block distance: a heading fails if its path meets an area or the sector edge within this distance (km; "
+     "about 2 turn radii)."),
+    ("mask_margin_km", 0.5, None, "The static test sees each restricted area grown by this margin (km)."),
+    ("mask_deadend_km", 25.0, None,
+     "Dead-end test: a heading also needs a free path of this length (km) or a free turning circle after the next "
+     "decision interval. 0 = off."),
+    ("mask_intruders", 1, (0, 1), "1 = the traffic test is on (arc mode)."),
+    ("mask_intent", 2, (0, 1, 2),
+     "Prediction of the other aircraft: 0 = straight line; 1 = turn to the last commanded heading, clipped to one "
+     "decision; 2 = turn to the full commanded heading, also in the trap fallback, and the track ends at the goal."),
+    ("mask_pref_nm", 7.0, None,
+     "Among the headings that pass, prefer one with a predicted distance of at least this value (NM). 0 = off."),
+    ("mask_pref_req", 1, (0, 1),
+     "1 = a request that passes with a predicted distance below mask_pref_nm also moves to a preferred heading."),
+    ("mask_near_nm", 5.2, None,
+     "An aircraft already nearer than INTR_NM stays in the traffic test with the threshold min(this value, 0.98 x "
+     "its distance) (NM). 0 = such an aircraft is left out."),
+    ("mask_near_floor_nm", 5.03, None,
+     "Least threshold (NM) of mask_near_nm; an aircraft already in loss of separation is left out. 0 = off."),
+    ("mask_fb2", 1, (0, 1),
+     "1 = trap fallback: search the full circle and the own speed -FB2_DV_MS, 0, +FB2_DV_MS (arc mode)."),
+    ("mask_trap_rules", 2, None,
+     "Trap ranks, sum of: 1 = in a shared trap (two aircraft in trap fallback within TRAP_PAIR_KM) the aircraft with "
+     "the lower index keeps its heading; 2 = a loss of separation is worse than an area entry or a sector exit; "
+     "4 = the aircraft that gives way tests the lower speed first. 0 = off."),
+    ("mask_trap_los_nm", 5.2, None,
+     "mask_trap_rules 2: a statically free heading with a predicted distance of at least this value (NM) ranks "
+     "before an area entry."),
+    ("mask_tight", 2, (0, 1, 2),
+     "Trap: headings that keep a free turning circle (weaker static test). 1 = before the full-circle fallback; "
+     "2 = after its first rule. 0 = off."),
+    ("mask_route", 1, (0, 1),
+     "1 = the reference bearing is the bearing to the next point of the shortest path around the areas."),
+    ("mask_route_km", 5.0, None, "Margin of the route around each area (km)."),
+    ("mask_route_obs", 2, (0, 1, 2),
+     "The policy observes the route point as its goal: 1 = the route point; 2 = the same direction at the "
+     "remaining path length. 0 = the real goal."),
+    ("mask_route_progress", 1, (0, 1),
+     "1 = the route progress guard measures the remaining path length. 0 = the straight goal distance."),
+    ("mask_route_guard", 2, (0, 1, 2),
+     "Route progress guard (no progress over ROUTE_WINDOW decisions): 1 = the route goes off for the rest of the "
+     "flight; 2 = the route goes to its next option (margin, margin / 2, margin / 4) and goes off after the last "
+     "one; 0 = no guard."),
+    ("mask_route_budget", 0.8, None,
+     "The route must fit in the time left: the planner takes the first route option whose length is at most this "
+     "share of (time left x ground speed). 0 = off."),
+    ("mask_route_oneway_km", 30.0, None,
+     "One-way rule for passages narrower than this (km) between two areas or an area and the sector edge: if two "
+     "aircraft would use a passage in opposite directions at the same time, one of them plans around it. 0 = off."),
+    ("mask_oneway_orbit", 1, None,
+     "One-way rule: full turns per flight for an aircraft that must give way, has no other route and is 80 to 500 s "
+     "before the passage. 0 = off."),
+    ("mask_area_goal", 2, (0, 1, 2),
+     "Goals at areas. 1 = the goal capture circle ends the path test; an area that holds the goal deeper than "
+     "GOAL_DEEP_KM is left out; a goal near an area edge gets an approach point; the shield stays on inside an "
+     "area. 2 = also: cross the areas on the straight line to the goal when the route is too long for the time left."),
+    ("mask_cross_share", 1.0, None,
+     "mask_area_goal 2: cross when the shortest route is longer than this share of the distance the aircraft can "
+     "still fly."),
+    ("mask_cross_persist", 6, None,
+     "mask_area_goal 2: count of route plans in a row with the test above true before the crossing."),
+    ("mask_rescue", 1.5, None,
+     "Goal rescue: with the route off or no route plan, cross the areas on the straight line to the goal when "
+     "(time left x ground speed) < this value x straight goal distance. 0 = off."),
+    ("mask_goal_slow", 1, (0, 1),
+     "1 = speed action -1 within GOAL_SLOW_KM of the goal when the goal is more than GOAL_SLOW_DEG off the nose "
+     "(the turn radius is larger than the capture radius)."),
+    ("mask_orbit_break", 6, None,
+     "Limit-orbit breaker: after this count of decisions in a row with the request at its limit, free headings and "
+     "no fall of the goal distance, the route comes back and the request is the reference heading. 0 = off."),
+    ("mask_orbit_hold", 12, None, "Breaker: decisions with the reference heading as the request."),
+    ("mask_orbit_sticky", 1, (0, 1),
+     "Breaker: 1 = after the first break of a flight, the request is the reference heading while the headings are free."),
+    ("mask_orbit_guard", 1, (0, 1), "Breaker: 1 = break whenever the route is off and the headings are free."),
+    ("mask_orbit_deadline", 0.8, None,
+     "Breaker: reference heading and speed action +1 when the way left is longer than this share of (time left x "
+     "ground speed). 0 = off."),
+    ("mask_orbit_clear_km", 30.0, None, "Breaker: no override with another aircraft within this distance (km). 0 = off."),
+]
+MASK_DEFAULTS = {key: value for key, value, _, _ in FLAGS}
+MASK_KEYS = list(MASK_DEFAULTS)
+
+# Fixed values of the final set.
+ARC_DT_S = 2.0             # sample time of the predicted paths (s)
+ARC_FALLBACK_FACTOR = 3.0  # the fallback ranks the free path up to this times the block distance
 STEP_DEG = 10.0            # grid of the candidate headings (degrees)
-INTR_NM = 5.5              # a candidate is blocked if its predicted distance to another aircraft is below this (NM)
-INTR_HORIZON_S = 120.0     # horizon of the traffic prediction (s)
+INTR_NM = 5.5              # traffic test: least predicted distance to another aircraft (NM)
+INTR_HORIZON_S = 120.0     # traffic test: prediction horizon (s)
 FB2_DV_MS = 10.0           # trap fallback: own speed change that is tested (m/s; speed action -1 / +1)
-ARC_FALLBACK_FACTOR = 3.0                              # fallback ranks the free path up to this times the distance
+FB2_NEAR_T0_S = 30.0       # trap fallback: an aircraft already nearer than INTR_NM counts from this time on (s)
+TIGHT_T_S = 10.0           # decision interval used by the turning-circle test (s)
+CAP_KM = 4.6               # goal capture radius used by the path test (competition: 5.0 km, sampled each second)
+TRAP_LOS_KM = 5.0 * 1.852  # a predicted distance below this is a loss of separation (5 NM)
+TRAP_PAIR_KM = 40.0        # two aircraft in trap fallback within this distance share the trap
+GOAL_DEEP_KM = 3.5         # goal deeper than this inside an area: the area is left out for this aircraft
+GOAL_NEAR_KM = 1.5         # goal nearer than this to an area (outside): approach point moved to this distance
+GOAL_SLOW_KM = 15.0        # mask_goal_slow: distance to the goal
+GOAL_SLOW_DEG = 40.0       # mask_goal_slow: angle of the goal off the nose
+ONEWAY_BUFFER_S = 60.0     # one-way rule: two uses of a passage nearer in time than this are "at the same time"
+ORBIT_STEPS = 23           # one-way rule: decisions of one full turn
+ORBIT_LIM_DEG = 75.0       # breaker: a request at or beyond this offset is "at its limit"
+ORBIT_FREE_SHARE = 15.0 / 19.0   # breaker: share of the grid headings that must pass the tests
+ORBIT_FALL_KM = 2.0        # breaker: fall of the goal distance over the run that stops a break
+CROSS_SHARE = 0.9          # mask_cross_share when the key is absent
+
+
+def add_mask_args(p):
+    """One flag per shield setting (--mask-dist-km for mask_dist_km). Default: the value of the final set."""
+    for key, value, choices, text in FLAGS:
+        p.add_argument("--" + key.replace("_", "-"), type=type(value), choices=choices, default=value,
+                       help=f"{text} Default: {value}.")
+
+
+def mask_values(args):
+    """The shield settings of the parsed flags: {key: value}."""
+    return {k: getattr(args, k) for k in MASK_KEYS}
 
 
 def _wrap(deg):
@@ -303,105 +208,6 @@ def choose_offset(edges, goal_rel_deg, req_off, cur_off, goal_offset_deg, dist_k
 def mask_settings(v2):
     """The mask part of a v2 dict (for JSON outputs)."""
     return {k: v2.get(k, MASK_DEFAULTS[k]) for k in MASK_KEYS}
-
-
-def add_mask_args(p, from_checkpoint=False):
-    """The mask flags. from_checkpoint (evaluation): default None = the value saved in the model checkpoint."""
-    d = (lambda k: None) if from_checkpoint else (lambda k: MASK_DEFAULTS[k])
-    src = " Default: the value in the checkpoint." if from_checkpoint else ""
-    p.add_argument("--heading-mask", type=int, choices=[0, 1], default=d("heading_mask"),
-                   help="1: heading mask for restricted areas and the sector edge (action_map goal; rl_tf/heading_mask.py)."
-                        + src)
-    p.add_argument("--mask-trap-rules", type=int, default=d("mask_trap_rules"),
-                   help="MA trap rules (2026-11-25, with --mask-fb2 1), sum of: 1 = priority in a shared trap (two "
-                        "aircraft in trap fallback within TRAP_PAIR_KM: the one with the lower aircraft index keeps "
-                        "its heading if that is statically free; the other one searches against that track); 2 = a "
-                        "loss of separation is worse than an area entry (a separated heading that is not statically "
-                        "free comes before a statically free heading with a predicted loss of separation); 4 = the "
-                        "aircraft that gives way tests the lower speed first and slows if no heading is separated. "
-                        "0 = off." + src)
-    p.add_argument("--mask-trap-los-nm", type=float, default=d("mask_trap_los_nm"),
-                   help="--mask-trap-rules 2: a statically free heading with a predicted distance of at least this "
-                        "value ranks before an area entry (default 5 NM = only a predicted loss of separation makes "
-                        "the shield enter an area; lower = the predicted distance must be smaller still)." + src)
-    p.add_argument("--mask-dist-km", type=float, default=d("mask_dist_km"),
-                   help=f"Blocked heading: an area or the sector edge nearer than this on the heading line "
-                        f"(default {MASK_DEFAULTS['mask_dist_km']} km, about 2 A320 turn radii)." + src)
-    p.add_argument("--mask-margin-km", type=float, default=d("mask_margin_km"),
-                   help="The mask sees each area grown by this margin (default 0 = the real polygons)." + src)
-    p.add_argument("--mask-intruders", type=int, choices=[0, 1], default=d("mask_intruders"),
-                   help="Arc mode: 1 = other aircraft (constant velocity) also block a heading." + src)
-    p.add_argument("--mask-route", type=int, choices=[0, 1], default=d("mask_route"),
-                   help="1: fly around the restricted areas: reference bearing = next point of the shortest "
-                        "area-free path (rl_tf/route.py; action_map goal)." + src)
-    p.add_argument("--mask-route-km", type=float, default=d("mask_route_km"),
-                   help=f"Margin of the route around each area (default {MASK_DEFAULTS['mask_route_km']:g} km)." + src)
-    p.add_argument("--mask-fb2", type=int, choices=[0, 1], default=d("mask_fb2"),
-                   help="Arc mode: 1 = trap fallback over the full circle with a speed change (test time)." + src)
-    p.add_argument("--mask-pref-nm", type=float, default=d("mask_pref_nm"),
-                   help="> 0: prefer free headings with predicted separation >= this (NM)." + src)
-    p.add_argument("--mask-pref-req", type=int, choices=[0, 1], default=d("mask_pref_req"),
-                   help="1: also move a free but marginal request to the nearest preferred heading." + src)
-    p.add_argument("--mask-near-floor-nm", type=float, default=d("mask_near_floor_nm"),
-                   help="With --mask-near-nm: least threshold (NM) for an aircraft that is already inside the mask "
-                        "distance (for example 5.03 = just above the loss-of-separation distance); 0 = off." + src)
-    p.add_argument("--mask-near-nm", type=float, default=d("mask_near_nm"),
-                   help="> 0: keep aircraft already inside mask_intr_nm in the check with this threshold (NM)." + src)
-    p.add_argument("--mask-cross-share", type=float, default=d("mask_cross_share"),
-                   help="mask_area_goal 2: cross when the shortest route is longer than this share of the distance the "
-                        "aircraft can still fly (default 0.9; grid 9: 0.9 crossed flights that were clean)." + src)
-    p.add_argument("--mask-rescue", type=float, default=d("mask_rescue"),
-                   help="Goal rescue: with the route off or no route plan, cross the areas on the straight line to the "
-                        "goal when time left x ground speed < this value x straight goal distance (0 = off)." + src)
-    p.add_argument("--mask-cross-persist", type=int, default=d("mask_cross_persist"),
-                   help="mask_area_goal 2: route plans in a row with the cannot-reach test true before the crossing." + src)
-    p.add_argument("--mask-oneway-orbit", type=int, default=d("mask_oneway_orbit"),
-                   help="One-way rule: full turns per flight before a passage when the aircraft must yield (0 = off)." + src)
-    p.add_argument("--mask-orbit-break", type=int, default=d("mask_orbit_break"),
-                   help="Limit-orbit breaker: decisions in a row with the request at its limit, free headings and no "
-                        "fall of the goal distance; then the route comes back and the request is the reference "
-                        "heading for --mask-orbit-hold decisions (0 = off)." + src)
-    p.add_argument("--mask-orbit-hold", type=int, default=d("mask_orbit_hold"),
-                   help="Limit-orbit breaker: decisions with the reference heading as request (default 12)." + src)
-    p.add_argument("--mask-orbit-sticky", type=int, choices=[0, 1], default=d("mask_orbit_sticky"),
-                   help="Breaker: 1 = after the first break, the reference heading is the request while the headings "
-                        "are free, until the flight ends." + src)
-    p.add_argument("--mask-orbit-guard", type=int, choices=[0, 1], default=d("mask_orbit_guard"),
-                   help="Breaker: 1 = break whenever the route is off and the headings are free." + src)
-    p.add_argument("--mask-orbit-deadline", type=float, default=d("mask_orbit_deadline"),
-                   help="Breaker: reference heading and speed +1 when the way left is longer than this share of the "
-                        "distance left at the current speed (0 = off)." + src)
-    p.add_argument("--mask-orbit-clear-km", type=float, default=d("mask_orbit_clear_km"),
-                   help="Breaker: no override with another aircraft within this distance (km; 0 = off)." + src)
-    p.add_argument("--mask-goal-slow", type=int, choices=[0, 1], default=d("mask_goal_slow"),
-                   help="1: slow down near the goal when the goal is far off the nose (no circling around the goal)." + src)
-    p.add_argument("--mask-area-goal", type=int, choices=[0, 1, 2], default=d("mask_area_goal"),
-                   help="1: goal capture ends the path check; areas that hold the goal; mask stays on inside an area." + src)
-    p.add_argument("--mask-route-budget", type=float, default=d("mask_route_budget"),
-                   help="Route: share of the remaining flight distance a plan may use (0 = off); see heading_mask.py." + src)
-    p.add_argument("--mask-route-guard", type=int, choices=[0, 1, 2], default=d("mask_route_guard"),
-                   help="Route progress guard: 1 = route off for good (default), 0 = no guard, 2 = next route option." + src)
-    p.add_argument("--mask-deadend-km", type=float, default=d("mask_deadend_km"),
-                   help="Dead-end test: free path of this length or a free turning circle (0 = off; at most 28)." + src)
-    p.add_argument("--mask-route-oneway-km", type=float, default=d("mask_route_oneway_km"),
-                   help="MA one-way rule for passages narrower than this (km); 0 = off." + src)
-    p.add_argument("--mask-tight", type=int, choices=[0, 1, 2], default=d("mask_tight"),
-                   help="Trap: try headings that keep a free turning circle (weaker static test) before the fallback." + src)
-    p.add_argument("--mask-intent", type=int, choices=[0, 1, 2], default=d("mask_intent"),
-                   help="MA: predict the other controlled aircraft along their commanded heading (intent sharing)." + src)
-    p.add_argument("--mask-route-obs", type=int, choices=[0, 1, 2], default=d("mask_route_obs"),
-                   help="1 = the policy sees the route point as its goal while the route is active; 2 = same direction, at the "
-                        "remaining path length." + src)
-    p.add_argument("--mask-route-progress", type=int, choices=[0, 1], default=d("mask_route_progress"),
-                   help="1 = the route progress guard uses the remaining path length (not the straight goal distance)." + src)
-    p.add_argument("--mask-mode", choices=["ray", "arc"], default=d("mask_mode"),
-                   help="ray: straight line along the target heading (default). arc: predicted flight path with "
-                        "the BlueSky turn rate from the current heading." + src)
-
-
-def mask_overrides(args):
-    """Mask flags given on the command line (evaluation): {key: value}, without the None values."""
-    return {k: getattr(args, k) for k in MASK_KEYS if getattr(args, k, None) is not None}
 
 
 def mask_polys(zones, sector, margin_km=0.0, keep_inside=False, cap=None):
@@ -623,9 +429,6 @@ def choose_tight(geo, goal_rel_deg, req_off, cur_off, goal_offset_deg, step_deg,
     best = gap[ok].min()
     tied = np.flatnonzero(ok & (np.abs(gap - best) <= 1e-9))
     return float(cand[tied[int(np.abs(_wrap(cand[tied] - cur_off)).argmin())]])
-
-
-FB2_NEAR_T0_S = 30.0                                   # near aircraft: separation counted from this time on
 
 
 def separation_all(target_rel_deg, speed_ms, turn_rate_dps, intr, t0_near=FB2_NEAR_T0_S):

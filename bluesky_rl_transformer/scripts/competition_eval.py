@@ -10,8 +10,8 @@ metric | fly straight | our model, printed and sent to W&B (key competition/summ
 The fly-straight values depend only on the episode count and the seed. They are kept in
 results/competition_straight_ma_N_seedS.json and read from there by later runs.
 
-Shield flags (--heading-mask, --mask-*): see rl_tf/heading_mask.py. A flag that is not given takes the value saved
-in the model file.
+Shield flags (--heading-mask, --mask-*): see rl_tf/heading_mask.py. The defaults are the values of the final set
+GRAB_s10p6_k15, so the final run needs no shield flag. The shield values saved in the model file are not used.
 """
 from __future__ import annotations
 import argparse
@@ -23,7 +23,7 @@ import numpy as np
 from rl_tf.envs import FlightEnv, REWARD_DEFAULTS, METRIC_KEYS, rollout_episode, v2_kwargs
 from rl_tf.lidar import Lidar, token_cfg
 from rl_tf.common import setup_torch, write_json, wandb_init, add_wandb_args, summary_table, SUMMARY_ROWS
-from rl_tf.heading_mask import add_mask_args, mask_overrides, mask_settings
+from rl_tf.heading_mask import add_mask_args, mask_values, mask_settings
 
 SEED, N_EPISODES, N_AGENTS = 42, 1000, 10                # official values
 MAX_STEPS = 400                                          # decisions per episode (3000 s limit at 10 s per decision)
@@ -40,7 +40,7 @@ def _job(job):
         fn = lambda raw, built: {k: np.zeros(2, dtype=np.float32) for k in raw}
     else:
         policy, fn, rew, lidar, history, c = _load_member(model, device)
-        v2 = v2_kwargs({**c, **(mask or {})})                # action mapping of the training; shield flags override
+        v2 = v2_kwargs({**c, **mask})                        # action mapping of the model file; shield of the flags
     with contextlib.redirect_stdout(io.StringIO()):
         env = FlightEnv(N_AGENTS, v2=v2, **rew)
         env.extra_info = True                                # start geometry in the rows, not scored
@@ -68,7 +68,7 @@ def _load_member(model, device):
 
 def run(model, episodes, seed, workers, device="cpu", mask=None):
     """All flights of the protocol, in episode order. One row per flight (per aircraft and episode).
-    mask: shield flags given on the command line ({} or None = the values of the model file)."""
+    mask: the shield settings (rl_tf.heading_mask.mask_values); not used with model None (fly straight)."""
     w = max(1, min(workers, episodes))
     edges = np.linspace(0, episodes, w + 1).astype(int)
     jobs = [(model, int(edges[i]), int(edges[i + 1]), seed, device, mask) for i in range(w)]
@@ -122,7 +122,7 @@ def self_check(episodes, workers):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", default=None)
+    p.add_argument("--model", default="models/sa_route_ft_final.pt", help="Policy file. Default: the final model.")
     p.add_argument("--env", choices=["ma"], default="ma", help="This branch holds the multi-agent evaluation only.")
     p.add_argument("--episodes", type=int, default=N_EPISODES, help=f"Official: {N_EPISODES}.")
     p.add_argument("--seed", type=int, default=SEED, help=f"Official: {SEED}.")
@@ -131,14 +131,12 @@ def main(argv=None):
     p.add_argument("--name", default=None, help="Name of the result file. Default: the model file name.")
     p.add_argument("--out-dir", default=".")
     p.add_argument("--self-check", action="store_true", help="Compare fly straight with the official loop, then stop.")
-    add_mask_args(p, from_checkpoint=True)
+    add_mask_args(p)
     add_wandb_args(p)
     args = p.parse_args(argv)
     if args.self_check:
         raise SystemExit(0 if self_check(args.episodes, args.workers) else 1)
-    if args.model is None:
-        p.error("give --model (or --self-check)")
-    mask = mask_overrides(args)
+    mask = mask_values(args)
     import torch
     c = torch.load(args.model, map_location="cpu", weights_only=False)
     name, out = args.name or Path(args.model).stem, Path(args.out_dir)

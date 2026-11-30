@@ -61,7 +61,8 @@ def check_reward(rw):
     return rw
 
 
-# v2 options (2026-11-19, single agent rebuild). Defaults = the baseline behaviour (no change).
+# v2 options: the action mapping, the margin terms of the reward and the shield. A model file gives the first two;
+# the shield values are those of rl_tf/heading_mask.py (MASK_DEFAULTS = the final set).
 # action_map "goal": the turn action a in [-1, 1] commands the heading (bearing to the goal + a * goal_offset_deg).
 #   The wrapper sends the heading change to that target, clipped to +-d_heading of the environment (default 45 deg,
 #   constructor unchanged; the aircraft turns less than 45 deg in a 10 s decision). "rel": the action of the env.
@@ -71,10 +72,13 @@ def check_reward(rw):
 # Both margin weights are <= 0 (the reward has only negative terms).
 # timeout_penalty (2026-11-20): <= 0, added once when a flight ends at the time limit with the goal not reached
 #   (a clean flight needs the goal; before, the time limit had no cost of its own). 0 = off.
-# heading_mask (2026-11-21, action_map "goal" only): see rl_tf/heading_mask.py. 0 = off (behaviour as before).
-V2_DEFAULTS = dict(action_map="rel", goal_offset_deg=90.0, cpa_margin_penalty=0.0, cpa_margin_nm=7.5,
+# heading_mask and mask_* (action_map "goal" only): see rl_tf/heading_mask.py.
+V2_DEFAULTS = dict(action_map="goal", goal_offset_deg=90.0, cpa_margin_penalty=0.0, cpa_margin_nm=7.5,
                    cpa_horizon_s=120.0, zone_margin_penalty=0.0, zone_buffer_km=10.0, timeout_penalty=0.0,
                    **MASK_DEFAULTS)
+
+
+NO_SHIELD = dict(action_map="rel", heading_mask=0, mask_route=0, mask_area_goal=0)   # the bare environment actions
 
 
 def v2_kwargs(c):
@@ -128,14 +132,14 @@ class FlightEnv:
     """
 
     def __init__(self, n_agents=10, render_mode=None, v2=None, **reward):
-        """v2: see V2_DEFAULTS; None = the defaults (no action mapping, no shield). reward: the reward weights."""
+        """v2: see V2_DEFAULTS; None = NO_SHIELD (the bare environment actions). reward: the reward weights."""
         reward.pop("reach_reward", None)                 # key of older checkpoints; the waypoint reward is removed
         rw = check_reward({**REWARD_DEFAULTS, **reward})
         self.rw = rw
         kw = dict(reach_reward=0.0, drift_penalty=rw["drift_penalty"],
                   intrusion_penalty=rw["intrusion_penalty"], restricted_area_penalty=rw["restricted_penalty"],
                   sector_exit_penalty=rw["sector_exit_penalty"])
-        self.v2 = v2_kwargs(v2 or {})
+        self.v2 = v2_kwargs(NO_SHIELD if v2 is None else v2)
         from bluesky_zoo.competition_v0 import CompetitionZooEnv
         self.env = CompetitionZooEnv(n_agents=n_agents, render_mode=render_mode, **kw)
         self.ids = list(self.env.possible_agents)
