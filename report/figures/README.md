@@ -37,6 +37,9 @@ lidar ray of each controlled aircraft: red = hits an area, purple = hits the sec
 | `rays_ma_seed1` | good | 10/10, 10/10, 10/10 |
 | `rays_ma_seed12` | bad | 8/10 (area 5), 10/10, 9/10 (area 1) |
 
-SA seeds 10 and 17 have the same intrusion in all panels. The shield does not remove it. The cause is not examined
-(possibly the start geometry).
+SA seeds 10 and 17 have the same intrusion in all panels. The GIF frames show its cause: the controlled aircraft
+starts inside the 2.5 NM disc of an intruder (the panel title shows "LoS 1" at t = 0 s, before the first action, and
+the count does not rise later). In the policy-only panel of seed 10, all rays hit that disc at t = 0-40 s (ring of
+orange dots). So these two seeds are not shield failures: they start in conflict, and no method can avoid the
+intrusion. (Checked on the laptop from frames 0, 1, 2, 3, 5, 8 of each GIF, 2026-11-30.)
 MA seed 12, policy only: area 5 in this job (gpu19) and 6 in job 217830 (gpu39). The node changes the flight.

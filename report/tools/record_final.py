@@ -284,14 +284,19 @@ def scan(args, mask, panel_masks=None):
     """Seeds 1..N with the first and the last model (or panel): clean flights, mask corrections, trap fallbacks."""
     first, last = args.models[0], args.models[-1]
     m_first, m_last = (panel_masks[0], panel_masks[-1]) if panel_masks else (mask, mask)
-    out = []
-    print("seed | first: clean/n proj fb | last: clean/n proj fb", flush=True)
-    for seed in range(1, args.scan + 1):
-        a = _score(*fly(first, args.env, seed, m_first)[1:3])
+    out, saved = [], []
+    print("seed | first: clean/n proj fb | last: clean/n proj fb | start LoS (first)", flush=True)
+    for seed in range(args.scan_start, args.scan_start + args.scan):
+        scen, frames, rows, ids = fly(first, args.env, seed, m_first)
+        a = _score(frames, rows)
+        s0 = _events(frames[:1], scen, ids)[0][0] if frames else 0   # LoS in the first frame (2026-11-30)
         b = _score(*fly(last, args.env, seed, m_last)[1:3]) if (last != first or panel_masks) else a
         out.append((seed, a, b))
-        print(f"{seed:4d} | {a[0]}/{a[1]} {a[2]:4d} {a[3]:3d} | {b[0]}/{b[1]} {b[2]:4d} {b[3]:3d}"
+        if b[0] > a[0] and s0 == 0:
+            saved.append(seed)
+        print(f"{seed:4d} | {a[0]}/{a[1]} {a[2]:4d} {a[3]:3d} | {b[0]}/{b[1]} {b[2]:4d} {b[3]:3d} | {s0}"
               + ("   <- differs" if a[0] != b[0] else ""), flush=True)
+    print("saved seeds (last panel has more clean flights than the first, no LoS at the start):", saved, flush=True)
     good = sorted(out, key=lambda x: (x[1][0] == x[2][0], -(x[1][3] + x[2][3]), -(x[1][2] + x[2][2])))
     print("suggested seeds (result differs first, then most traps, then most corrections):",
           [s for s, _, _ in good[:8]], flush=True)
@@ -321,6 +326,7 @@ def main(argv=None):
                    help="draw the lidar rays in these panels: panel keys of --panels (e.g. m0) or 1-based panel "
                         "numbers, or 'all' (2026-11-30)")
     p.add_argument("--ray-step", type=int, default=4, help="draw every n-th lidar ray (default 4)")
+    p.add_argument("--scan-start", type=int, default=1, help="first seed of --scan (default 1)")
     p.add_argument("--out", required=True, help="output path without extension; _seedS is added")
     add_mask_args(p, from_checkpoint=True)
     args = p.parse_args(argv)
