@@ -7,7 +7,7 @@ Only paired differences inside one job (one node) count: the CPU type changes ev
 
 Branches:
 - `final-sa`: code of the SA final design (`FINAL_SA.md` holds the flag line).
-- `final-ma`: code of the MA final design + JEPA study code (`FINAL_MA.md` holds the flag line).
+- `final-ma`: code of the MA final design only (2026-11-30: bugs fixed, study code removed; the final values are the flag defaults; see section 9).
 - `report` (this branch): `report/` only, all tables and results. `report-material` is the older copy.
 
 ## 1. Final designs
@@ -134,4 +134,28 @@ Aim: beat the third place on area, sector and time. Details: `MA_LEVERS_NEGATIVE
 Area split of the final (events, seeds 13 / 17): start inside an area 66 / 117, cross rule 70 / 104, trap fallback 39 / 61, other 37 / 24.
 Area below 0.0064 with goal >= 99.93 % is not reachable with these levers. The time gap (983 against 957 s) is path length.
 Node effect: the final has one intrusion pair on seed 13 on gpu30 (EPYC 9534) and 0 on gpu16. "0 intrusions" holds for the seed-42 run on its node, not on every node.
-Side finding: BlueSky rejects a heading command at rare times (NaN heading, "txt2hdg needs either a float"); also in sets without the new flags. Cause not examined.
+Side finding: BlueSky rejects a heading command at rare times (NaN heading, "txt2hdg needs either a float"); also in sets without the new flags. Cause found and fixed on 2026-11-30: see section 9.
+
+## 9. Bug fixes and code simplification (2026-11-30)
+
+### MA (branch `final-ma`, pushed; details `agent_notes/MA_BUGFIX_SIMPLIFY_2026-11-30.md`)
+- The branch now holds only the MA evaluation code. `envs.py` 1927 -> about 977 lines, `heading_mask.py` 943 -> about 560,
+  `competition_eval.py` 436 -> 189. 34 shield flags; each default is the final value (GRAB_s10p6_k15).
+- Bug "txt2hdg": the heading text had an exponent for very small headings; BlueSky dropped the command. Fixed.
+- Paired runs, old snapshot j20 against the new code, one node (EPYC 7543):
+  | Job | Scenarios | Flights equal | Clean % old / new |
+  |---|---|---|---|
+  | 218188, 218402 | seed 13, 2000 episodes | 20 000 of 20 000 | 99.12 / 99.12 |
+  | 218188, 218402 | seed 17, 2000 episodes | 19 990 of 20 000 | 98.91 / 98.91 |
+  The 10 different flights are episode 285 of seed 17: j20 drops one heading command there, the new code sends it.
+- The seed-42 logs of job 214336 have no txt2hdg error and no traceback. Thus the MA seed-42 row and the MA videos (j20) stay valid for the final code.
+- Known limit, not fixed: slow closure on seed 13, episode 1680 (a fix changes flights and needs a new evaluation).
+
+### SA (branch `final-sa`; in progress)
+- Study code removed (76 -> 34 flags). The txt2hdg fix as for MA.
+- Four fixes that change flights: tie rule of the heading choice (angle wrap), trap fallback (static path test at the
+  speed of each candidate), two-step look-ahead with the segment test, three edge cases in `lidar.py` / `route.py`.
+- Decision of the user: keep the fixes. Snapshot `tpioger/hm/snap/fs_ball`; same G1x flag line, same model.
+- Open: paired runs sa2_f15 against the fixes (jobs 218526-218529, seeds 13 / 17 / 7 / 11, 2000 episodes) and a new SA
+  seed-42 run on fs_ball. Until then the SA rows in this report come from snapshot sa2_f15 (code before the fixes).
+

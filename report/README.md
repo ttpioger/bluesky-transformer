@@ -12,7 +12,7 @@
 | `figures/` | Videos (GIF) and track PNGs: shield on / off for SA and MA, training stages; training curves (see `figures/README.md`) |
 | `data/` | `goal_rescue.csv` (summary numbers), board snapshot JSON |
 | `analysis/` | MA hindsight events (seeds 13 / 17) |
-| `agent_notes/` | Handoffs, SA state, pre-registered seed-42 choice |
+| `agent_notes/` | Handoffs, SA state, pre-registered seed-42 choice, MA bug-fix result (`MA_BUGFIX_SIMPLIFY_2026-11-30.md`) |
 | `tools/` | Scripts that build the tables (need the result JSON files on DAIC) |
 
 Final code: branch `final-sa` (`FINAL_SA.md`) and branch `final-ma` (`bluesky_rl_transformer/FINAL_MA.md`).
