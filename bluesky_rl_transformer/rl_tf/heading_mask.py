@@ -366,7 +366,7 @@ def choose_offset_arc(geo, goal_rel_deg, req_off, cur_off, goal_offset_deg, dist
 
 def offset_check(geo, goal_rel_deg, offs, dist_km, speed_ms, turn_rate_dps, goal_km=np.inf, intr=None):
     """For offsets offs (degrees from the reference bearing): (statically free [N] bool, predicted separation [N] km;
-    inf without traffic). Same tests as choose_offset_arc (mask_hold)."""
+    inf without traffic). Same tests as the request test of choose_offset_arc."""
     if geo is None:
         geo = ([], None)
     dk = min(float(dist_km), float(goal_km))

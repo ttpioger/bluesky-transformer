@@ -13,12 +13,11 @@ import os
 from collections import deque
 from types import SimpleNamespace
 import numpy as np
-from .lidar import (own_state, state_dim, extra_dim, N_CHANNELS, ACT_FEATURES, GEOM_KEY, NM2KM,
-                    to_own_frame, zone_distance)
+from .lidar import (own_state, state_dim, extra_dim, N_CHANNELS, ACT_FEATURES, GEOM_KEY, NM2KM, DEG2KM,
+                    to_own_frame, zone_distance, points_in_polygon)
 from .heading_mask import MASK_DEFAULTS, mask_geometry, choose_offset, mask_polys, choose_offset_arc, choose_trap_fb2, \
     choose_trap_fb3, offset_check, choose_tight
 from . import heading_mask as _hm
-from .lidar import points_in_polygon, DEG2KM
 from .route import route_plan
 from . import route as _route
 ROUTE_WINDOW = 60            # decisions (10 s each) of the route progress guard (30 switched off 25 % of the flights)
@@ -130,7 +129,7 @@ def zone_margin_cost(g, buffer_km):
 
 
 class FlightEnv:
-    """One interface for the single-agent and the multi-agent competition environment.
+    """The multi-agent competition environment with the geometry, the action mapping, the route and the shield.
 
     reset(seed) -> {id: obs}. step({id: action}) -> obs, reward, terminated, truncated, info (dicts by id).
     `agents` is the list of live aircraft ids after the call. `ids` is the fixed list of all ids.
