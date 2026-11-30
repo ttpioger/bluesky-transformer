@@ -1,4 +1,4 @@
-"""(Copy in claude_tools, 2026-11-30: adds panels cli / cli_zero.) Video of several snapshots of a run on the same scenarios, side by side (2026-11-23, for the report).
+"""(Copy in claude_tools, 2026-11-30: adds panels cli / cli_zero; --rays draws the lidar rays in chosen panels.) Video of several snapshots of a run on the same scenarios, side by side (2026-11-23, for the report).
 
 Each panel flies one model (for example the save points 0.5M, 1.5M, 2.5M of one run) on the same scenario seed with
 the same test-time options (heading mask, route, fb2). The frames show:
@@ -32,6 +32,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt                                  # noqa: E402
 from matplotlib.path import Path as MPath                        # noqa: E402
+from matplotlib.collections import LineCollection                # noqa: E402
 from PIL import Image                                            # noqa: E402
 from rl_tf.envs import FlightEnv, rollout_episode, v2_kwargs     # noqa: E402
 from rl_tf.heading_mask import add_mask_args, mask_overrides     # noqa: E402
@@ -42,6 +43,8 @@ LOS_KM = 5.0 * NM2KM
 SUBSTEPS = 20                                                    # path checks between two frames
 ARROW_KM = 9.0                                                   # arrow length = ARROW_SHARE of the panel width
 ARROW_SHARE = 0.12
+# lidar rays (2026-11-30): hit colour by type 0 zone, 1 sector edge, 2 aircraft; 3 goal and misses = faint grey
+RAY_COL = {0: "#c0392b", 1: "#6a3d9a", 2: "#e6a700"}
 
 
 def _xy(lat, lon, c):
@@ -49,9 +52,11 @@ def _xy(lat, lon, c):
     return (np.asarray(lon) - c[1]) * 111.32 * np.cos(np.deg2rad(c[0])), (np.asarray(lat) - c[0]) * 110.57
 
 
-def fly(model, kind, seed, mask, max_steps=400, n_agents=10, skip=0):
+def fly(model, kind, seed, mask, max_steps=400, n_agents=10, skip=0, rays=0):
     """One flight of one model. Returns (scenario, frames, metric rows by agent, controlled ids).
-    skip > 0 (2026-11-23): fly episode `skip` of the stream of `seed` (as scripts.competition_eval), not episode 0."""
+    skip > 0 (2026-11-23): fly episode `skip` of the stream of `seed` (as scripts.competition_eval), not episode 0.
+    rays > 0 (2026-11-30): keep every rays-th lidar ray of each controlled aircraft per frame (read only; the flight
+    does not change)."""
     from scripts.competition_eval import _load_member
     import bluesky as bs
     _, fn, rew, lidar, history, c = _load_member(model, "cpu")
@@ -79,12 +84,33 @@ def fly(model, kind, seed, mask, max_steps=400, n_agents=10, skip=0):
 
     env._mask_turn, env._route_ref = mask_turn, route_ref
     frames = []
+    if rays:                                                     # read the observation of each step (no change)
+        orig_reset, orig_step = env.reset, env.step
+
+        def reset(*a, **k):
+            cur["obs"] = orig_reset(*a, **k)
+            return cur["obs"]
+
+        def step(*a, **k):
+            out = orig_step(*a, **k)
+            cur["obs"] = out[0]
+            return out
+        env.reset, env.step = reset, step
+        sel = np.arange(0, lidar.n_rays, int(rays))
 
     def on_step():
         ac = [(str(i), float(bs.traf.lat[k]), float(bs.traf.lon[k]), float(bs.traf.hdg[k]))
               for k, i in enumerate(bs.traf.id)]
         ctrl = {env._ac_id(a): a for a in env.agents}
-        frames.append(dict(t=float(bs.sim.simt), ac=ac, ctrl=ctrl, mask=dict(cur["mask"]), route=dict(cur["route"])))
+        fr = dict(t=float(bs.sim.simt), ac=ac, ctrl=ctrl, mask=dict(cur["mask"]), route=dict(cur["route"]))
+        if rays:
+            from rl_tf.lidar import GEOM_KEY
+            fr["rays"] = {}
+            for a, o in (cur.get("obs") or {}).items():
+                t, kd = lidar.nearest(o)
+                fr["rays"][env._ac_id(a)] = (float(o[GEOM_KEY]["own_hdg"]) + lidar.angles_deg[sel],
+                                             np.where(kd[sel] >= 0, t[sel], lidar.max_range), kd[sel])
+        frames.append(fr)
         cur["mask"].clear()
         cur["route"].clear()
 
@@ -174,6 +200,21 @@ def draw(ax, scen, ids, frames, k, ev, label, rows, final=False, extent=None, zo
             px, py = _xy(np.array(pts)[:, 0], np.array(pts)[:, 1], c)
             ax.plot(px, py, color="#1f6feb" if i in ctrl_ids else "#555555", lw=1.0 if i in ctrl_ids else 0.6,
                     alpha=0.8 if i in ctrl_ids else 0.5)
+    if not final and f.get("rays"):                              # lidar rays under the aircraft symbols
+        pos = {i: _xy(la, lo, c) for i, la, lo, _ in f["ac"]}
+        for i, (brg, t, kd) in f["rays"].items():
+            if i not in pos:
+                continue
+            x, y = pos[i]
+            r = np.deg2rad(brg)
+            ex, ey = x + t * np.sin(r), y + t * np.cos(r)
+            seg = np.stack([np.broadcast_to([x, y], (len(t), 2)), np.stack([ex, ey], axis=1)], axis=1)
+            hit = np.isin(kd, list(RAY_COL))
+            cols = [RAY_COL[int(k)] if h else "#bbbbbb" for k, h in zip(kd, hit)]
+            ax.add_collection(LineCollection(seg, colors=cols, linewidths=np.where(hit, 0.6, 0.4),
+                                             alpha=0.6, zorder=1))
+            if hit.any():
+                ax.scatter(ex[hit], ey[hit], s=4, c=[c_ for c_, h in zip(cols, hit) if h], zorder=1, linewidths=0)
     if not final:
         for i, la, lo, hdg in f["ac"]:
             x, y = _xy(la, lo, c)
@@ -213,9 +254,13 @@ def draw(ax, scen, ids, frames, k, ev, label, rows, final=False, extent=None, zo
     ax.set_title(title, fontsize=8)
 
 
-def _legend(fig, n_panels=3):
+def _legend(fig, n_panels=3, rays=False):
     from matplotlib.lines import Line2D
-    h = [Line2D([], [], color="#aaaaaa", lw=1.4, label="policy request"),
+    r = [Line2D([], [], color=RAY_COL[0], lw=1, marker=".", label="lidar hit: area"),
+         Line2D([], [], color=RAY_COL[1], lw=1, marker=".", label="lidar hit: sector edge"),
+         Line2D([], [], color=RAY_COL[2], lw=1, marker=".", label="lidar hit: aircraft (2.5 NM disc)"),
+         Line2D([], [], color="#bbbbbb", lw=1, label="lidar: no hit")] if rays else []
+    h = r + [Line2D([], [], color="#aaaaaa", lw=1.4, label="policy request"),
          Line2D([], [], color="#2ca02c", lw=2, label="executed (no change)"),
          Line2D([], [], color="#ff8c00", lw=2, label="executed (mask moved it)"),
          Line2D([], [], color="#d62728", lw=2, label="trap fallback"),
@@ -223,7 +268,8 @@ def _legend(fig, n_panels=3):
          Line2D([], [], marker="^", color="#222222", lw=0, label="other aircraft"),
          Line2D([], [], marker="o", mfc="none", ls="none", color="#1f6feb", ms=9, label="goal capture radius 5 km"),
          Line2D([], [], marker="*", color="#2ca02c", lw=0, ms=10, mec="k", mew=0.4, label="goal reached")]
-    fig.legend(handles=h, loc="lower center", ncol=8 if n_panels >= 3 else 4, fontsize=7, frameon=False)
+    fig.legend(handles=h, loc="lower center", ncol=(8 if n_panels >= 3 else 4) if not rays else 6, fontsize=7,
+               frameon=False)
 
 
 def _score(frames, rows):
@@ -271,6 +317,10 @@ def main(argv=None):
     p.add_argument("--scan", type=int, default=0,
                    help="N > 0: no video; fly the first and the last model on seeds 1..N and list the seeds where the "
                         "mask acts or the results differ (to choose scenarios)")
+    p.add_argument("--rays", nargs="+", default=None,
+                   help="draw the lidar rays in these panels: panel keys of --panels (e.g. m0) or 1-based panel "
+                        "numbers, or 'all' (2026-11-30)")
+    p.add_argument("--ray-step", type=int, default=4, help="draw every n-th lidar ray (default 4)")
     p.add_argument("--out", required=True, help="output path without extension; _seedS is added")
     add_mask_args(p, from_checkpoint=True)
     args = p.parse_args(argv)
@@ -306,10 +356,14 @@ def main(argv=None):
     if not args.seeds:
         p.error("--seeds is needed (or --scan N)")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    keys = args.panels or [str(j + 1) for j in range(len(args.models))]
+    want = set(args.rays or [])
+    ray_on = [("all" in want or k in want or str(j + 1) in want) for j, k in enumerate(keys)]
     for seed in args.seeds:
         runs = []
         for j, (m, lab) in enumerate(zip(args.models, labels)):
-            scen, frames, rows, ids = fly(m, args.env, seed, panel_masks[j] if panel_masks else mask)
+            scen, frames, rows, ids = fly(m, args.env, seed, panel_masks[j] if panel_masks else mask,
+                                          rays=args.ray_step if ray_on[j] else 0)
             runs.append((scen, frames, rows, ids, _events(frames, scen, ids), lab))
             clean = sum(1 for r in rows.values() if r["waypoint_reached"] >= 1 and r["intrusion_events"] == 0
                         and r["restricted_area_events"] == 0 and r["sector_exit_events"] == 0)
@@ -323,8 +377,9 @@ def main(argv=None):
         n = len(runs)
         fig, axes = plt.subplots(1, n, figsize=(args.panel_in * n, args.panel_in + 0.9), dpi=args.dpi)
         axes = np.atleast_1d(axes)
-        fig.subplots_adjust(left=0.01, right=0.99, top=0.86, bottom=0.08 if n >= 3 else 0.12, wspace=0.03)
-        _legend(fig, n)
+        fig.subplots_adjust(left=0.01, right=0.99, top=0.86,
+                            bottom=(0.08 if n >= 3 else 0.12) + (0.04 if any(ray_on) else 0.0), wspace=0.03)
+        _legend(fig, n, rays=any(ray_on))
         n_frames = max(len(r[1]) for r in runs)
         images = []
         for k in list(range(0, n_frames, args.every)) + [n_frames - 1]:

@@ -22,3 +22,21 @@ red = trap fallback. Magenta dot = route point. Circle = 2.5 NM (two circles tou
 `sa_v2m_soft_c2L` 36 M steps, `sa_v2m_soft_c2L_lrd` 8 M steps, `sa_route_ft` 2 M steps). Each stage starts at 0 on
 the x axis. These are training validation numbers, not competition metrics. Run `sa_v2m_soft_c2` has no validation records.
 Chain: soft_c2 -> soft_c2L (best 24.0 M) -> soft_c2L_lrd (avg5 of 8 M) -> route_ft (2 M) = `sa_route_ft_final.pt`.
+
+## Lidar-ray videos (job 217945; smoke 217940; `tools/report_rays.sh`, `--rays m0 --ray-step 4`)
+
+Same three panels (policy only / shield only / policy + final shield). The policy-only panel also draws every 4th
+lidar ray of each controlled aircraft: red = hits an area, purple = hits the sector edge, orange = hits an aircraft
+(2.5 NM disc), grey = no hit. The rays are read only; the flights do not change. `rays_*_final.png` has no rays.
+
+| File | Type | Clean flights: policy only / shield only / policy + shield |
+|---|---|---|
+| `rays_sa_seed18` | good | 1/1, 1/1, 1/1 |
+| `rays_sa_seed10` | bad | 0/1 (1 intrusion) in all three panels |
+| `rays_sa_seed17` | bad | 0/1 (1 intrusion) in all three panels |
+| `rays_ma_seed1` | good | 10/10, 10/10, 10/10 |
+| `rays_ma_seed12` | bad | 8/10 (area 5), 10/10, 9/10 (area 1) |
+
+SA seeds 10 and 17 have the same intrusion in all panels. The shield does not remove it. The cause is not examined
+(possibly the start geometry).
+MA seed 12, policy only: area 5 in this job (gpu19) and 6 in job 217830 (gpu39). The node changes the flight.
