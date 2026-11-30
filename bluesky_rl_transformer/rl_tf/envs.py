@@ -30,6 +30,20 @@ METRIC_KEYS = ["waypoint_reached", "flight_time", "intrusion_events", "intrusion
 # Single agent only (2026-11-13), NOT official metrics: the official metrics count an intrusion at reset when another
 # aircraft is already within 5 NM. These keys leave such start intrusions out (see track_start_intrusions).
 START_KEYS = ["start_intrusions", "intrusion_events_no_start", "intrusion_time_no_start"]
+ROW_SKIP = ("total_reward", "mask_angle_sum_deg", "cat_end")   # info numbers that metrics_row does not copy
+
+
+def hdg_command_fix(hdg, turn, d_heading):
+    """Turn action that gives a heading command BlueSky accepts. Returns (turn, changed).
+    core/actions.py writes the new heading, (hdg + turn * d_heading + 180) % 360 - 180, into the command text with
+    no number format. Python writes a value below 1e-4 as "3.5e-05". BlueSky rejects this text (traceback
+    "txt2hdg needs either a float") and the aircraft keeps its old heading for one decision. For such a value the
+    turn moves toward 0 in steps of 0.0002 degrees. hdg: the value of bs.traf.hdg (same arithmetic as the command)."""
+    t, k = float(turn), 0
+    while "e" in f"{(hdg + t * d_heading + 180) % 360 - 180}" and k < 8:
+        k += 1
+        t = float(turn) - float(np.copysign(k * 2e-4 / d_heading, turn))
+    return t, k > 0
 
 
 def track_start_intrusions(inner):
@@ -299,6 +313,7 @@ class FlightEnv:
         if self.v2["heading_mask"]:                    # per flight: decisions, projected, sum of |angle|, fallbacks
             self._mask_stats = {a: dict(dec=0, proj=0, angle=0.0, fb=0) for a in self.ids}
         self._route_stats = {a: dict(dec=0, via=0, off=0, hist=[]) for a in self.ids}
+        self._cmd_stats = {a: dict(hdg_text_fixed=0, act_nonfinite=0) for a in self.ids}   # see env_action
         self._intent = {}                              # commanded headings of this flight (mask_intent)
         self._hold = {}                                # committed headings of this flight (mask_hold)
         self._trap_last, self._trap_step = {}, 0       # mask_trap_rules: decision count of the last trap fallback
@@ -335,6 +350,9 @@ class FlightEnv:
             act = np.asarray(act, dtype=np.float64).copy()
             if zero:
                 act[:] = 0.0
+            if not np.isfinite(act).all():             # BlueSky reads the text "nan" as an airport name: no change
+                act[:] = 0.0
+                self._cmd_stats[a]["act_nonfinite"] += 1
             idx = bs.traf.id2idx(self._ac_id(a))
             if mask:
                 ex = np.clip(act, -1.0, 1.0)
@@ -382,6 +400,11 @@ class FlightEnv:
                     act[1] = float(self._fb2_spd[a])
                 if shadow and spd_pol is not None:     # shadow: no speed rule of the shield acts
                     act[1] = spd_pol
+                if not np.isfinite(act).all():
+                    act[:] = 0.0
+                    self._cmd_stats[a]["act_nonfinite"] += 1
+                act[0], fixed = hdg_command_fix(bs.traf.hdg[idx], act[0], inner.d_heading)
+                self._cmd_stats[a]["hdg_text_fixed"] += int(fixed)
             out[a] = act
             if mask:
                 self.last_exec[a] = np.clip(ex, -1.0, 1.0).astype(np.float32)   # fb2 offsets beyond +-G: clipped
@@ -1282,6 +1305,9 @@ class FlightEnv:
         if self.extra_info:
             for a in obs:
                 infos[a] = {**infos[a], **self._start_info.get(a, {})}
+        if self.v2["action_map"] != "rel":             # command guards of env_action (not scored)
+            for a in obs:
+                infos[a] = {**infos[a], **{k: float(v) for k, v in self._cmd_stats[a].items()}}
         if self.v2["heading_mask"]:                    # mask statistics of the flight so far (not scored)
             for a in obs:
                 st = self._mask_stats.get(a, dict(dec=0, proj=0, angle=0.0, fb=0))
@@ -1530,34 +1556,18 @@ def potential(obs, time_penalty, speed):
 
 
 def metrics_row(info, ep_return):
+    """One result row of a flight: the official metrics, the return, and every other number in the info (start
+    geometry, shield and route counts; not scored). A new count needs no change here."""
     row = {k: float(info.get(k, 0.0)) for k in METRIC_KEYS}
-    row.update({k: float(info[k]) for k in START_KEYS if k in info})     # single agent only
     row["ep_return"] = float(ep_return)
-    for k in ("start_area_km", "start_min_sep_nm"):     # evaluation start geometry (2026-11-21), not scored
-        if k in info:
-            row[k] = float(info[k])
-    if "mask_decisions" in info:                       # heading mask on (2026-11-21), not scored
-        dec, proj = float(info["mask_decisions"]), float(info["mask_projected"])
-        row.update(mask_decisions=dec, mask_projected=proj, mask_fallbacks=float(info["mask_fallbacks"]),
-                   mask_proj_share=proj / max(dec, 1.0),
+    if "mask_decisions" in info:                       # heading mask on: two derived values
+        proj = float(info["mask_projected"])
+        row.update(mask_proj_share=proj / max(float(info["mask_decisions"]), 1.0),
                    mask_mean_angle_deg=float(info["mask_angle_sum_deg"]) / max(proj, 1.0))
-    if "trap_events" in info:                          # trap decisions of the flight (2026-11-25), not scored
-        row["trap_events"] = float(info["trap_events"])
-        for k in ("trap_keep", "trap_yield", "trap_area", "trap_flip"):
-            row[k] = float(info.get(k, 0.0))
-        for k in ("orbit_breaks", "orbit_route_on", "orbit_sticky", "cluster_yields", "trap_holds", "jepa_decisions",
-                  "jepa_ties", "jepa_gap_sum", "sector_back", "area_cross", "goal_rescue"):   # rules of 2026-11-26 / 29
-            if k in info:
-                row[k] = float(info[k])
-    if "route_via" in info:                            # route around the areas on (2026-11-22), not scored
-        row["route_via"] = float(info["route_via"])
-        row["route_off"] = float(info.get("route_off", 0.0))
-        row["route_n_off"] = float(info.get("route_n_off", 0.0))
-        row["route_n_esc"] = float(info.get("route_n_esc", 0.0))
-        for k in ("direct", "path", "near_fail", "no_path", "inside"):
-            row[f"route_why_{k}"] = float(info.get(f"route_why_{k}", 0.0))
-    if "mask_speed_changes" in info:                   # mask_speed (2026-11-23), not scored
-        row["mask_speed_changes"] = float(info["mask_speed_changes"])
+    if "route_via" in info:                            # route on: each reason has a value
+        row.update({f"route_why_{k}": 0.0 for k in ("direct", "path", "near_fail", "no_path", "inside")})
+    row.update({k: float(v) for k, v in info.items()
+                if k not in METRIC_KEYS and k not in ROW_SKIP and isinstance(v, (int, float, np.number))})
     return row
 
 

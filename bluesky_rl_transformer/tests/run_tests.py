@@ -819,6 +819,29 @@ def test_heading_mask_intruders():
     assert choose_offset_arc(geo, 0.0, 0.0, 0.0, intr=near, **kw) == (0.0, False, False)
 
 
+def test_hdg_command_fix():
+    from rl_tf.envs import hdg_command_fix
+    text = lambda h, t: f"{(h + t * 45.0 + 180) % 360 - 180}"
+    assert hdg_command_fix(np.float64(90.0), 0.5, 45.0) == (0.5, False)        # usual command: no change
+    assert hdg_command_fix(np.float64(315.0), 1.0, 45.0) == (1.0, False)       # exactly north "0.0": accepted
+    for h, t in ((359.99997, 0.0), (20.0, -20.00003 / 45.0), (315.0 + 3e-5, 1.0), (45.0 - 2e-14, -1.0)):
+        assert "e" in text(np.float64(h), t)                                   # BlueSky rejects this text
+        t2, changed = hdg_command_fix(np.float64(h), t, 45.0)
+        assert changed and "e" not in text(np.float64(h), t2), (h, t, t2)
+        assert abs(t2) <= abs(t) + 1e-4 and abs(t2 - t) * 45.0 < 1e-3          # inside [-1, 1], below 0.001 degrees
+
+
+def test_metrics_row_copies_all_counts():
+    from rl_tf.envs import metrics_row, METRIC_KEYS
+    info = {k: 1.0 for k in METRIC_KEYS}
+    info.update(total_reward=-3.0, mask_decisions=10.0, mask_projected=4.0, mask_angle_sum_deg=20.0, mask_fallbacks=1.0,
+                route_via=2.0, route_why_path=2.0, new_count=np.float64(7.0), not_a_number="x")
+    row = metrics_row(info, -5.0)
+    assert row["ep_return"] == -5.0 and row["mask_proj_share"] == 0.4 and row["mask_mean_angle_deg"] == 5.0
+    assert row["new_count"] == 7.0 and row["route_why_path"] == 2.0 and row["route_why_direct"] == 0.0
+    assert not {"total_reward", "mask_angle_sum_deg", "not_a_number"} & set(row)
+
+
 def main():
     t0, failed = time.time(), 0
     tests = sorted(k for k in globals() if k.startswith("test_"))

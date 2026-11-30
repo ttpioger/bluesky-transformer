@@ -333,8 +333,9 @@ def main(argv=None):
         f"_mrk{mo['mask_route_km']:g}" if "mask_route_km" in mo else "",
         f"_fb{mo['mask_fb2']}" if "mask_fb2" in mo else "",
         f"_fbv{mo['mask_fb2_dv_ms']:g}" if "mask_fb2_dv_ms" in mo else ""])
-    if not tags:
-        opts = None                                      # no option: the same jobs as before 2026-11-19
+    if not (tags or mo or args.jepa_tie):                # fix 2026-11-30: a flag with no name tag (most mask flags)
+        opts = None                                      # was dropped when it was the only option
+    # opts None = no option: the same jobs as before 2026-11-19
     import torch
     c = torch.load(args.model, map_location="cpu", weights_only=False)
     if plan is not None:
