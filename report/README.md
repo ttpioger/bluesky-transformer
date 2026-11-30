@@ -8,6 +8,7 @@
 | `GOAL_RESCUE.md` | MA goal rescue: tuning 13 / 17, choice 7 / 11, seed 42; paired tables |
 | `LEADERBOARD.md` | Placement under the board ranking and under the user rank order |
 | `RESULTS_TABLE.md` | Running log of all result tables with job IDs |
+| `ROUTE_PLANNER.md` | Route planner: visibility graph + Dijkstra, how the policy uses it, guards, limits |
 | `figures/` | Videos (GIF) and track PNGs: shield on / off for SA and MA, training stages; training curves (see `figures/README.md`) |
 | `data/` | `goal_rescue.csv` (summary numbers), board snapshot JSON |
 | `analysis/` | MA hindsight events (seeds 13 / 17) |
