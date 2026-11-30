@@ -1,4 +1,4 @@
-"""Figure: how the JEPA policy shtfcf works (report, 2026-11-30). One model only (user: the best JEPA arm;
+"""Figure: how SAPT (Shield-Aware Predictive Training; JEPA arm shtfcf) works (report, 2026-11-30). One model only (user: the best JEPA arm;
 shtfcf has the best MA result without the shield and needs the shield least).
 
 Style of report/tools/fig_observation.py (council): matplotlib only, no legend and no long text in the image
@@ -29,7 +29,7 @@ GAP = 1.6
 fig = plt.figure(figsize=(13.5, 6.0))
 ax = fig.add_axes([0.01, 0.01, 0.98, 0.93])
 ax.set_xlim(0, 100); ax.set_ylim(0, 55); ax.axis("off")
-ax.set_title("JEPA policy shtfcf (MA): network and training signals", fontsize=11, loc="left")
+ax.set_title("Shield-Aware Predictive Training (SAPT), MA: network and training signals", fontsize=11, loc="left")
 
 # token rows: input (y0) and encoder output (y1); x from 3 to ~75
 W = 0.9; total = sum(n for _, n, _ in GROUPS) + GAP * (len(GROUPS) - 1)

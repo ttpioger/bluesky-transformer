@@ -104,16 +104,20 @@ Reading: shield labels are good (blocked: 18x LoS, 28x area, 14x trap), but cons
 give no LoS in 12 decisions). 342 LoS from allowed headings is the gap a learned per-heading outcome model could close.
 Not done: the per-heading outcome model on this data; the intent-conditioned JEPA (not needed, see hindsight).
 
+Name: the full JEPA-style arm `shtfcf` (shadow shield + trap head + feature head + counterfactual terms) is called
+**SAPT, Shield-Aware Predictive Training**, in the report. It is not a pure JEPA: its targets are observed values, not
+the output of a slow encoder copy (that pure-JEPA arm is `lat`).
+
 JEPA bug hunt (2026-11-30, hail-mary, read-only; `agent_notes/JEPA_BUGHUNT_2026-11-30.md`): no bug in the training code.
 - Shield corrections with the shield on (set C, seeds 7 / 11 / 13): SA policy 12.6-12.9 %, fcf 13.2 / 13.3, lat 13.5 / 13.5,
-  sh 10.0 / 10.3, sht 7.6 / 7.9, shtfcf 6.7-7.0 %. The shadow-shield cost and the trap target make the drop. The clean rate
+  sh 10.0 / 10.3, sht 7.6 / 7.9, SAPT (shtfcf) 6.7-7.0 %. The shadow-shield cost and the trap target make the drop. The clean rate
   with the shield does not rise. One training run per arm.
-- Caveat for the no-shield rows (set A) of sh / sht / shtfcf: their model files store `mask_area_goal 1` and
+- Caveat for the no-shield rows (set A) of sh / sht / SAPT: their model files store `mask_area_goal 1` and
   `mask_goal_slow 1`, and both rules act with `--heading-mask 0`. Thus these rows are not policy-only, and the set-A gain
-  of shtfcf over the SA policy (+0.01 to +0.77 clean) cannot be assigned to the training. Size not measured.
+  of SAPT over the SA policy (+0.01 to +0.77 clean) cannot be assigned to the training. Size not measured.
 - Arm lat: the latent target collapsed (spread of the aircraft token outputs 0.153 -> 0.033); its result is not a general JEPA result.
 - Gradient share of the heads into the encoder: at most 0.2 of the PPO gradient norm (logged median 0.10-0.15).
-- Figure: `figures/jepa_method.png` (policy shtfcf only), caption `figures/jepa_method_caption.md`.
+- Figure: `figures/jepa_method.png` (SAPT only), caption `figures/jepa_method_caption.md`.
 
 ## 5. Main pitfalls (for the discussion)
 

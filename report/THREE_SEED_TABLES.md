@@ -41,14 +41,17 @@ For paired tests see `GOAL_RESCUE.md`, `SUMMARY.md` and `RESULTS_TABLE.md`.
 | Policy alone (no shield) | 11 | 96.21 | 99.85 | 0.0190 | 0.0341 | 0.0059 | 950 |
 | Policy alone (no shield) | 42 | 96.83 | 99.92 | 0.0170 | 0.0272 | 0.0051 | 943 |
 | **Policy alone (no shield)** | mean of 3 | **96.38 ± 0.39** | 99.87 | 0.0203 | 0.0307 | 0.0051 | 948 |
-| JEPA shtfcf 1M, no shield | 7 | 96.79 | 99.82 | 0.0148 | 0.0247 | 0.0070 | 995 |
-| JEPA shtfcf 1M, no shield | 11 | 96.75 | 99.76 | 0.0184 | 0.0244 | 0.0047 | 992 |
-| JEPA shtfcf 1M, no shield | 42 | 96.84 | 99.73 | 0.0164 | 0.0233 | 0.0051 | 988 |
-| **JEPA shtfcf 1M, no shield** | mean of 3 | **96.79 ± 0.05** | 99.77 | 0.0165 | 0.0241 | 0.0056 | 992 |
-| JEPA shtfcf 1M + final shield | 7 | 98.87 | 99.76 | 0.0016 | 0.0094 | 0.0009 | 1007 |
-| JEPA shtfcf 1M + final shield | 11 | 98.90 | 99.77 | 0.0012 | 0.0098 | 0.0006 | 1000 |
-| JEPA shtfcf 1M + final shield | 42 | 99.04 | 99.74 | 0.0016 | 0.0069 | 0.0005 | 996 |
-| **JEPA shtfcf 1M + final shield** | mean of 3 | **98.94 ± 0.09** | 99.76 | 0.0015 | 0.0087 | 0.0007 | 1001 |
+| SAPT 1M, no shield | 7 | 96.79 | 99.82 | 0.0148 | 0.0247 | 0.0070 | 995 |
+| SAPT 1M, no shield | 11 | 96.75 | 99.76 | 0.0184 | 0.0244 | 0.0047 | 992 |
+| SAPT 1M, no shield | 42 | 96.84 | 99.73 | 0.0164 | 0.0233 | 0.0051 | 988 |
+| **SAPT 1M, no shield** | mean of 3 | **96.79 ± 0.05** | 99.77 | 0.0165 | 0.0241 | 0.0056 | 992 |
+| SAPT 1M + final shield | 7 | 98.87 | 99.76 | 0.0016 | 0.0094 | 0.0009 | 1007 |
+| SAPT 1M + final shield | 11 | 98.90 | 99.77 | 0.0012 | 0.0098 | 0.0006 | 1000 |
+| SAPT 1M + final shield | 42 | 99.04 | 99.74 | 0.0016 | 0.0069 | 0.0005 | 996 |
+| **SAPT 1M + final shield** | mean of 3 | **98.94 ± 0.09** | 99.76 | 0.0015 | 0.0087 | 0.0007 | 1001 |
+
+SAPT = Shield-Aware Predictive Training (JEPA arm `shtfcf`, see `SUMMARY.md` section 4). Caveat: the "no shield" SAPT rows still have two goal rules active (`mask_area_goal 1`, `mask_goal_slow 1` stored in the model file), so they are not policy-only; check job 220174.
+
 | Previous MA final (g15 + trap rule 2) | 7 | 98.84 | 99.68 | 0.0012 | 0.0097 | 0.0010 | 999 |
 | Previous MA final (g15 + trap rule 2) | 11 | 98.94 | 99.84 | 0.0006 | 0.0104 | 0.0003 | 990 |
 | Previous MA final (g15 + trap rule 2) | 42 | 99.18 | 99.81 | 0.0010 | 0.0073 | 0.0000 | 985 |

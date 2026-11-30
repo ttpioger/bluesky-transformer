@@ -35,7 +35,7 @@ Ours before the Hail Mary (full shield): 97.97 / 99.34 / 0.0104 / 0.0147 / 0.000
 Replaced row g9: 99.08 / 99.80 / 0.0022 / 0.0075 / 0.0001 / 984.
 Replaced row g15 (no trap rule): 99.04 / 99.79 / 0.0020 / 0.0076 / 0.0003 / 987.
 MA final chosen on 7 / 11 (2026-11-26 00:50): + `--mask-trap-rules 2 --mask-trap-los-nm 4`, snapshot jepa/snap/j10. Seed-42 job 185919 (same node). Leaderboard snapshot 2026-11-25 19:42: Natasumushi now 99.45 (3rd).
-JEPA fine-tune shtfcf 1M + same shield: 99.04 / 99.74 / 0.0016 / 0.0069 / 0.0005 / 996 (5 of 8). Without shield: SA zero-shot 96.83, shtfcf 1M 96.84 (both 7 of 8).
+SAPT 1M (JEPA arm shtfcf) + same shield: 99.04 / 99.74 / 0.0016 / 0.0069 / 0.0005 / 996 (5 of 8). Without shield: SA zero-shot 96.83, SAPT 1M 96.84 (both 7 of 8).
 OURS: would place 5 of 8.
 
 ## Report tables: three seeds (7, 11, 42), 1000 episodes each (added 2026-11-26 11:50)
@@ -68,14 +68,14 @@ Mean ± sample std over seeds. Seed 42 is the leaderboard seed; 7/11 were used f
 | Policy alone (no shield) | 11 | 96.21 | 99.85 | 0.0190 | 0.0341 | 0.0059 | 950 |
 | Policy alone (no shield) | 42 | 96.83 | 99.92 | 0.0170 | 0.0272 | 0.0051 | 943 |
 | **Policy alone (no shield)** | mean of 3 | **96.38 ± 0.39** | 99.87 | 0.0203 | 0.0307 | 0.0051 | 948 |
-| JEPA shtfcf 1M, no shield | 7 | 96.79 | 99.82 | 0.0148 | 0.0247 | 0.0070 | 995 |
-| JEPA shtfcf 1M, no shield | 11 | 96.75 | 99.76 | 0.0184 | 0.0244 | 0.0047 | 992 |
-| JEPA shtfcf 1M, no shield | 42 | 96.84 | 99.73 | 0.0164 | 0.0233 | 0.0051 | 988 |
-| **JEPA shtfcf 1M, no shield** | mean of 3 | **96.79 ± 0.05** | 99.77 | 0.0165 | 0.0241 | 0.0056 | 992 |
-| JEPA shtfcf 1M + final shield | 7 | 98.87 | 99.76 | 0.0016 | 0.0094 | 0.0009 | 1007 |
-| JEPA shtfcf 1M + final shield | 11 | 98.90 | 99.77 | 0.0012 | 0.0098 | 0.0006 | 1000 |
-| JEPA shtfcf 1M + final shield | 42 | 99.04 | 99.74 | 0.0016 | 0.0069 | 0.0005 | 996 |
-| **JEPA shtfcf 1M + final shield** | mean of 3 | **98.94 ± 0.09** | 99.76 | 0.0015 | 0.0087 | 0.0007 | 1001 |
+| SAPT 1M, no shield | 7 | 96.79 | 99.82 | 0.0148 | 0.0247 | 0.0070 | 995 |
+| SAPT 1M, no shield | 11 | 96.75 | 99.76 | 0.0184 | 0.0244 | 0.0047 | 992 |
+| SAPT 1M, no shield | 42 | 96.84 | 99.73 | 0.0164 | 0.0233 | 0.0051 | 988 |
+| **SAPT 1M, no shield** | mean of 3 | **96.79 ± 0.05** | 99.77 | 0.0165 | 0.0241 | 0.0056 | 992 |
+| SAPT 1M + final shield | 7 | 98.87 | 99.76 | 0.0016 | 0.0094 | 0.0009 | 1007 |
+| SAPT 1M + final shield | 11 | 98.90 | 99.77 | 0.0012 | 0.0098 | 0.0006 | 1000 |
+| SAPT 1M + final shield | 42 | 99.04 | 99.74 | 0.0016 | 0.0069 | 0.0005 | 996 |
+| **SAPT 1M + final shield** | mean of 3 | **98.94 ± 0.09** | 99.76 | 0.0015 | 0.0087 | 0.0007 | 1001 |
 | FINAL MA shield (g15 + trap rule 2) | 7 | 98.84 | 99.68 | 0.0012 | 0.0097 | 0.0010 | 999 |
 | FINAL MA shield (g15 + trap rule 2) | 11 | 98.94 | 99.84 | 0.0006 | 0.0104 | 0.0003 | 990 |
 | FINAL MA shield (g15 + trap rule 2) | 42 | 99.18 | 99.81 | 0.0010 | 0.0073 | 0.0000 | 985 |

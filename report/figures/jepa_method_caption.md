@@ -1,6 +1,6 @@
 # Caption: `jepa_method.png` / `.pdf`
 
-**Figure: the JEPA policy `shtfcf` (multi-agent, 1 M training steps from `sa_route_ft_final`).**
+**Figure: Shield-Aware Predictive Training (SAPT; code name of the arm: `shtfcf`). Multi-agent, 1 M training steps from `sa_route_ft_final`.**
 
 The observation $o_t$ has 60 tokens:
 1. read-out token;
