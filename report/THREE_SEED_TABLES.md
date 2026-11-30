@@ -50,7 +50,7 @@ For paired tests see `GOAL_RESCUE.md`, `SUMMARY.md` and `RESULTS_TABLE.md`.
 | SAPT 1M + final shield | 42 | 99.04 | 99.74 | 0.0016 | 0.0069 | 0.0005 | 996 |
 | **SAPT 1M + final shield** | mean of 3 | **98.94 ± 0.09** | 99.76 | 0.0015 | 0.0087 | 0.0007 | 1001 |
 
-SAPT = Shield-Aware Predictive Training (JEPA arm `shtfcf`, see `SUMMARY.md` section 4). Caveat: the "no shield" SAPT rows still have two goal rules active (`mask_area_goal 1`, `mask_goal_slow 1` stored in the model file), so they are not policy-only; check job 220174.
+SAPT = Shield-Aware Predictive Training (JEPA arm `shtfcf`, see `SUMMARY.md` section 4). Caveat: the "no shield" SAPT rows still have two goal rules active (`mask_area_goal 1`, `mask_goal_slow 1` stored in the model file), so they are not policy-only. Check job 220174 (seed 13): the rules do not change the clean rate, but the area-goal rule lowers the area events (0.0322 -> 0.0225 per flight); see `SUMMARY.md` section 4.
 
 | Previous MA final (g15 + trap rule 2) | 7 | 98.84 | 99.68 | 0.0012 | 0.0097 | 0.0010 | 999 |
 | Previous MA final (g15 + trap rule 2) | 11 | 98.94 | 99.84 | 0.0006 | 0.0104 | 0.0003 | 990 |

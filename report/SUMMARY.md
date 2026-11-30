@@ -114,7 +114,17 @@ JEPA bug hunt (2026-11-30, hail-mary, read-only; `agent_notes/JEPA_BUGHUNT_2026-
   with the shield does not rise. One training run per arm.
 - Caveat for the no-shield rows (set A) of sh / sht / SAPT: their model files store `mask_area_goal 1` and
   `mask_goal_slow 1`, and both rules act with `--heading-mask 0`. Thus these rows are not policy-only, and the set-A gain
-  of SAPT over the SA policy (+0.01 to +0.77 clean) cannot be assigned to the training. Size not measured.
+  of SAPT over the SA policy (+0.01 to +0.77 clean) was not policy-only.
+  Check, job 220174 (MA seed 13, 600 episodes, one node, no shield, paired against SAPT with both rules on):
+  | Run | clean % | goal % | intr | area | sector | time s |
+  |---|---|---|---|---|---|---|
+  | SAPT, both rules on (as in set A) | 96.87 | 99.83 | 0.0200 | 0.0225 | 0.0063 | 1002 |
+  | SAPT, goal-slow off | 96.83 | 99.83 | 0.0203 | 0.0225 | 0.0063 | 1002 |
+  | SAPT, both rules off (policy only) | 96.88 | 99.78 | 0.0190 | 0.0322 | 0.0068 | 1004 |
+  | SA policy (policy only) | 96.77 | 99.83 | 0.0207 | 0.0265 | 0.0038 | 960 |
+  Reading: the two rules do not change the clean rate (+0.02 [-0.13, +0.17]). The area-goal rule lowers the area events
+  (0.0322 -> 0.0225); thus set-A area values of SAPT are too low. Policy only, SAPT and the SA policy are level on seed 13
+  (clean +0.11, inside the noise of the SA-policy row, -0.10 [-0.58, +0.38] against SAPT with rules). Not checked: seeds 7 / 11 / 17.
 - Arm lat: the latent target collapsed (spread of the aircraft token outputs 0.153 -> 0.033); its result is not a general JEPA result.
 - Gradient share of the heads into the encoder: at most 0.2 of the PPO gradient norm (logged median 0.10-0.15).
 - Figure: `figures/jepa_method.png` (SAPT only), caption `figures/jepa_method_caption.md`.
