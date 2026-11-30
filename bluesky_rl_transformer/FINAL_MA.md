@@ -41,16 +41,17 @@ time, intrusion events, restricted area events, sector exit events, return.
 | 218314 | simplify 3 (`7d42fc0`), no flag | seed 13, 120 episodes | 1200 of 1200 |
 | 218346 | simplify 4 (`050fbc4`), no flag | seed 13, 120 episodes | 1200 of 1200 |
 | 218402 | simplify 4 (`050fbc4`), no flag | seeds 13, 17, 2000 episodes each | 20 000 of 20 000; 19 990 of 20 000 |
+| 219274 | simplify 5 (`84c3fd0`), no flag | seed 13, 120 episodes | 1200 of 1200 |
 
 - The 10 flights of seed 17 that differ are episode 285. There REF drops one heading command (bug 1 below) and NEW
   sends it. The mean values of seed 17 are equal to two decimals (clean 98.91 %, goal 99.96 %).
-- Jobs 218314, 218346 and 218402 also compare the fly-straight baseline: equal mean values.
+- Jobs 218314, 218346, 218402 and 219274 also compare the fly-straight baseline: equal mean values.
 - Mean values of job 218402: seed 13 clean 99.12 %, goal 99.98 %, 0 intrusions, 212 area events, 22 sector exits,
   flight time 996.6 s; seed 17 clean 98.91 %, goal 99.96 %, 0 intrusions, 306 area events, 18 sector exits,
   flight time 1002.7 s (20 000 flights each).
 - Seed 42 was not flown again with the new code. The log of job 214336 has no dropped command, thus the same
   flights are expected on an EPYC 7543 node. This is not tested.
-- Commits after `050fbc4` change text and one import line only. `rl_tf/submission.py` has no paired run.
+- Commits after `84c3fd0` change documents only. `rl_tf/submission.py` has no paired run.
 
 ## Bug fixes (commit `ea0c114`)
 
