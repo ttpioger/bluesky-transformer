@@ -56,3 +56,17 @@ Same three panels and lidar rays as above. Episode 0 of the scenario stream of e
 | `eval_ma_seed11` | 10/10, 10/10, 10/10 |
 | `eval_ma_seed42` | 10/10, 10/10, 10/10 |
 One episode does not show the table averages: in these six episodes the policy alone is already clean. Only the paths differ.
+
+## Extra videos (2026-11-30, job 220625, `tools/video_extra.py` + `tools/video_extra.sh`)
+
+Final sets: SA = snapshot sa2_f15 + G1x flags, MA = snapshot j20 + GRAB_s10p6_k15 flags, model `sa_route_ft_final.pt`.
+Seeds 300-349 are fresh seeds (not 42). Clean counts in the videos are not competition scores.
+
+| File | Content |
+|---|---|
+| `videos/sa_route_seed{323,316}.gif` | SA, one flight. Map: flown track (blue), cheapest route from the start (dashed), cheapest route from the current position (cyan), areas with a 3 NM buffer. Lower panels: cheapest remaining route length [km] and nearest other aircraft [NM] (red line 5 NM). Seeds = the 2 largest detours of seeds 300-329. Both flights are clean. |
+| `videos/ma_grid_seeds300-349.gif` | MA, 50 seeds, one panel each. Red aircraft = loss of separation or inside an area; green star = goal reached. 495/500 flights clean. |
+| `videos/ma_traffic_seed{300,301}.gif` | MA, same seed (same sector and areas), 10 vs 20 aircraft. Seed 300: 10/10 and 20/20 clean. Seed 301: 9/10 and 14/20 clean (20 aircraft: 14 area entries, 0 intrusions). |
+
+The "cheapest route" is a display route: `rl_tf/route.py` route_plan with one fixed 3 NM margin. The shield's own route options can differ.
+The new GIFs draw no route point (magenta dot). The older GIFs draw it only when the planner moves the aim point away from the goal.
