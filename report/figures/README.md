@@ -43,3 +43,16 @@ the count does not rise later). In the policy-only panel of seed 10, all rays hi
 orange dots). So these two seeds are not shield failures: they start in conflict, and no method can avoid the
 intrusion. (Checked on the laptop from frames 0, 1, 2, 3, 5, 8 of each GIF, 2026-11-30.)
 MA seed 12, policy only: area 5 in this job (gpu19) and 6 in job 217830 (gpu39). The node changes the flight.
+
+## Table seeds 7 / 11 / 42, first episode (job 218044; `tools/report_eval.sh`)
+
+Same three panels and lidar rays as above. Episode 0 of the scenario stream of each table seed.
+| File | Clean flights: policy only / shield only / policy + shield |
+|---|---|
+| `eval_sa_seed7` | 1/1, 1/1, 1/1 |
+| `eval_sa_seed11` | 1/1, 0/1 (1 area entry), 1/1 |
+| `eval_sa_seed42` | 1/1, 1/1, 1/1 |
+| `eval_ma_seed7` | 10/10, 10/10, 10/10 |
+| `eval_ma_seed11` | 10/10, 10/10, 10/10 |
+| `eval_ma_seed42` | 10/10, 10/10, 10/10 |
+One episode does not show the table averages: in these six episodes the policy alone is already clean. Only the paths differ.
