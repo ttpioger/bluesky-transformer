@@ -9,24 +9,22 @@ import os
 from collections import deque
 import numpy as np
 from .lidar import (own_state, state_dim, extra_dim, N_CHANNELS, ACT_FEATURES, GEOM_KEY, NM2KM,
-                    to_own_frame, inflate_polygon, zone_distance)
+                    to_own_frame, zone_distance)
 from .heading_mask import MASK_DEFAULTS, mask_geometry, choose_offset, mask_polys, choose_offset_arc, choose_trap_fb2, \
-    speed_option, offset_check, choose_tight
+    offset_check, choose_tight
 from . import heading_mask as _hm
 from .lidar import points_in_polygon, DEG2KM
 from .route import route_plan
 from . import route as _route
 ROUTE_WINDOW = 60            # decisions (10 s each) of the route progress guard (30 switched off 25 % of the flights)
 ROUTE_MIN_PROGRESS_NM = 3.0  # least fall of the goal distance over that window, else the route goes off
+ROUTE_LEVELS = 4             # route options of the planner: option 1 = margin, 2 = margin / 2, 3 = margin / 4
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")   # no window for rgb_array rendering
 
 METRIC_KEYS = ["waypoint_reached", "flight_time", "intrusion_events", "intrusion_time",
                "restricted_area_events", "time_in_restricted_area",
                "sector_exit_events", "time_outside_sector"]
-# Single agent only (2026-11-13), NOT official metrics: the official metrics count an intrusion at reset when another
-# aircraft is already within 5 NM. These keys leave such start intrusions out (see track_start_intrusions).
-START_KEYS = ["start_intrusions", "intrusion_events_no_start", "intrusion_time_no_start"]
 ROW_SKIP = ("total_reward", "mask_angle_sum_deg")   # info numbers that metrics_row does not copy
 
 
@@ -42,36 +40,6 @@ def hdg_command_fix(hdg, turn, d_heading):
         t = float(turn) - float(np.copysign(k * 2e-4 / d_heading, turn))
     return t, k > 0
 
-
-def track_start_intrusions(inner):
-    """Wrap the metric methods of the single-agent competition environment `inner` (no change to its metrics).
-    A start intrusion: another aircraft within the intrusion distance at the reset sample (t = 0). It stays left out
-    until that aircraft leaves the intrusion distance; a later new intrusion with the same aircraft counts.
-    Returns the live dict {start_intrusions, intrusion_events_no_start, intrusion_time_no_start} of the flight."""
-    init0, upd0 = inner._init_metrics, inner._update_metrics
-    out = {k: 0 for k in START_KEYS}
-    st = {"first": True, "start": set(), "counted": set()}
-
-    def init(ac_id):
-        init0(ac_id)
-        out.update(start_intrusions=0, intrusion_events_no_start=0, intrusion_time_no_start=0.0)
-        st.update(first=True, start=set(), counted=set())
-
-    def update(ac_id, dt=None):
-        upd0(ac_id, dt)
-        now = set(inner._intruders_in_intrusion)
-        if st["first"]:                                # the reset sample
-            st["first"], st["start"] = False, now
-            out["start_intrusions"] = len(now)
-            return
-        st["start"] &= now                             # a start intrusion ends when that aircraft goes out
-        counted = now - st["start"]
-        out["intrusion_events_no_start"] += len(counted - st["counted"])
-        out["intrusion_time_no_start"] += len(counted) * (inner.sim_dt if dt is None else dt)
-        st["counted"] = counted
-
-    inner._init_metrics, inner._update_metrics = init, update
-    return out
 
 # Reward. Unit of the time terms: per simulated second. Event terms: once per entry or exit.
 # Hard constraint (user, 2026-11-11): the reward has only negative terms. No waypoint reward. check_reward
@@ -103,14 +71,10 @@ def check_reward(rw):
 # Both margin weights are <= 0 (the reward has only negative terms).
 # timeout_penalty (2026-11-20): <= 0, added once when a flight ends at the time limit with the goal not reached
 #   (a clean flight needs the goal; before, the time limit had no cost of its own). 0 = off.
-# skip_start_events (2026-11-20, single agent): 1 = the event penalties leave out what exists at the reset sample and
-#   cannot be avoided: intrusions with aircraft already within 5 NM (until that aircraft goes out of 5 NM) and a
-#   start inside a restricted area or outside the sector. The per-second penalties stay (the policy can shorten that
-#   time). The scored metrics do not change. 0 = as before.
 # heading_mask (2026-11-21, action_map "goal" only): see rl_tf/heading_mask.py. 0 = off (behaviour as before).
 V2_DEFAULTS = dict(action_map="rel", goal_offset_deg=90.0, cpa_margin_penalty=0.0, cpa_margin_nm=7.5,
                    cpa_horizon_s=120.0, zone_margin_penalty=0.0, zone_buffer_km=10.0, timeout_penalty=0.0,
-                   skip_start_events=0, **MASK_DEFAULTS)
+                   **MASK_DEFAULTS)
 
 
 def v2_kwargs(c):
@@ -127,8 +91,8 @@ def v2_kwargs(c):
         raise ValueError("heading_mask needs action_map goal")
     if out["mask_route"] and out["action_map"] != "goal":
         raise ValueError("mask_route needs action_map goal")
-    if out["heading_mask"] and (out["mask_step_deg"] <= 0.0 or out["mask_dist_km"] < 0.0 or out["mask_margin_km"] < 0.0):
-        raise ValueError("mask_step_deg must be > 0; mask_dist_km and mask_margin_km must be >= 0")
+    if out["heading_mask"] and (out["mask_dist_km"] < 0.0 or out["mask_margin_km"] < 0.0):
+        raise ValueError("mask_dist_km and mask_margin_km must be >= 0")
     if out["mask_mode"] not in ("ray", "arc"):
         raise ValueError(f"mask_mode must be ray or arc, got {out['mask_mode']}")
     if out["heading_mask"] and out["mask_intruders"] and out["mask_mode"] != "arc":
@@ -163,39 +127,18 @@ class FlightEnv:
     `agents` is the list of live aircraft ids after the call. `ids` is the fixed list of all ids.
     """
 
-    def __init__(self, setting="multi", n_agents=2, render_mode=None, env_kw=None, zone_margin_km=0.0, v2=None, **reward):
-        """env_kw (2026-11-19): extra constructor arguments of the competition environment that the rules permit
-        (action_frequency, d_heading, d_speed). zone_margin_km: the restricted areas in the geometry of the
-        observation are grown by this margin (test-time option; the scored metrics use the real areas).
-        v2 (2026-11-19): see V2_DEFAULTS; None = the defaults (baseline behaviour)."""
-        import bluesky_gym
+    def __init__(self, n_agents=10, render_mode=None, v2=None, **reward):
+        """v2: see V2_DEFAULTS; None = the defaults (no action mapping, no shield). reward: the reward weights."""
         reward.pop("reach_reward", None)                 # key of older checkpoints; the waypoint reward is removed
         rw = check_reward({**REWARD_DEFAULTS, **reward})
         self.rw = rw
         kw = dict(reach_reward=0.0, drift_penalty=rw["drift_penalty"],
                   intrusion_penalty=rw["intrusion_penalty"], restricted_area_penalty=rw["restricted_penalty"],
                   sector_exit_penalty=rw["sector_exit_penalty"])
-        allowed = {"action_frequency", "d_heading", "d_speed"}
-        if env_kw and set(env_kw) - allowed:
-            raise ValueError(f"env_kw: only {sorted(allowed)} may change, got {sorted(env_kw)}")
-        kw.update(env_kw or {})
         self.v2 = v2_kwargs(v2 or {})
-        if self.v2["skip_start_events"] and setting != "single":
-            raise ValueError("skip_start_events: single agent only (the multi-agent environment has no start tracker)")
-        self.zone_margin_km = float(zone_margin_km)
-        self.setting = setting
-        if setting == "single":
-            import gymnasium as gym
-            bluesky_gym.register_envs()
-            self.env = gym.make("CompetitionEnv-v0", render_mode=render_mode, **kw)
-            self.ids = ["own"]
-            self._start_metrics = track_start_intrusions(self.env.unwrapped)
-        elif setting == "multi":
-            from bluesky_zoo.competition_v0 import CompetitionZooEnv
-            self.env = CompetitionZooEnv(n_agents=n_agents, render_mode=render_mode, **kw)
-            self.ids = list(self.env.possible_agents)
-        else:
-            raise ValueError("setting must be single or multi")
+        from bluesky_zoo.competition_v0 import CompetitionZooEnv
+        self.env = CompetitionZooEnv(n_agents=n_agents, render_mode=render_mode, **kw)
+        self.ids = list(self.env.possible_agents)
         self.agents = []
         self._prev = {}
         self.last_exec = None                          # heading mask: executed policy actions of the last step
@@ -205,30 +148,19 @@ class FlightEnv:
         self._start_info = {}
 
     def reset(self, seed=None):
-        if self.setting == "single":
-            o, info0 = self.env.reset(seed=seed)
-            obs = {"own": o}
-            # violation counts at the reset sample (start inside an area is not avoidable)
-            self._cat_prev = dict(intr=0.0, zone=float(info0["restricted_area_events"]),
-                                  exit=float(info0["sector_exit_events"]))
-        else:
-            obs, _ = self.env.reset(seed=seed)
+        obs, _ = self.env.reset(seed=seed)
         self.agents = list(obs)
         self._prev = {a: dict(t=0.0, zone=0.0, exit=0.0, turn=0.0, intr=0.0) for a in self.agents}
-        if self.v2["skip_start_events"]:               # events that exist at the reset sample get no event penalty
-            self._prev["own"].update(zone=self._cat_prev["zone"], exit=self._cat_prev["exit"])
         self._geom = {}
         self._goal_fix = {}                            # per flight: areas left out and approach point (mask_area_goal)
-        self._gaps = None                              # narrow passages of this scenario (mask_route_gap_km)
+        self._gaps = None                              # narrow passages of this scenario (mask_route_oneway_km)
         self._claims, self._yield = {}, {}             # one-way rule (mask_route_oneway_km)
-        self._ow_req, self._ow_fail = {}, set()        # one-way rule, role change (mask_oneway_swap)
         self._add_geometry(obs)
         self.last_exec = None
         if self.extra_info:                            # start geometry: distance to the nearest real area (0 = inside)
             self._start_info = {}                      # and to the nearest other aircraft (not scored)
             for a in obs:
-                zones = self._geom[a]["zones"] if self.zone_margin_km <= 0.0 else self._true_zones(a)
-                d = zone_distance(zones)
+                d = zone_distance(self._geom[a]["zones"])
                 ac = np.asarray(self._geom[a]["aircraft"], dtype=np.float64).reshape(-1, 2)
                 sep = float(np.hypot(ac[:, 0], ac[:, 1]).min()) / NM2KM if len(ac) else 999.0
                 self._start_info[a] = {"start_area_km": float(min(d, 999.0)), "start_min_sep_nm": float(min(sep, 999.0))}
@@ -237,7 +169,6 @@ class FlightEnv:
         self._route_stats = {a: dict(dec=0, via=0, off=0, hist=[]) for a in self.ids}
         self._cmd_stats = {a: dict(hdg_text_fixed=0, act_nonfinite=0) for a in self.ids}   # see env_action
         self._intent = {}                              # commanded headings of this flight (mask_intent)
-        self._hold = {}                                # committed headings of this flight (mask_hold)
         self._trap_last, self._trap_step = {}, 0       # mask_trap_rules: decision count of the last trap fallback
         self._orbit = {}                               # mask_orbit_break: run of limit requests per aircraft
         self._route_obs(obs)                           # after the route statistics of the new flight
@@ -251,67 +182,45 @@ class FlightEnv:
         from core.tools import kwikqdrdist
         inner, out = self.env.unwrapped, {}
         mask = bool(self.v2["heading_mask"])
-        shadow = mask and bool(self.v2.get("mask_shadow", 0))    # shadow shield (2026-11-25): computes, does not act
-        self._trap_step = getattr(self, "_trap_step", 0) + 1
+        self._trap_step += 1
         if mask:
             self.last_exec = {}
             self._fb2_spd = {}
-        zero = os.environ.get("BLUESKY_TF_ZERO_POLICY", "0") == "1"   # ablation (2026-11-22): policy action 0
-        order = list(actions)
-        if mask and self.v2.get("mask_order", 0) and len(order) > 1:   # more constrained aircraft decide later
-            order.sort(key=lambda k: -self._static_free_count(k))
-        for a in order:
-            act = actions[a]
-            act = np.asarray(act, dtype=np.float64).copy()
-            if zero:
-                act[:] = 0.0
+        for a in actions:
+            act = np.asarray(actions[a], dtype=np.float64).copy()
             if not np.isfinite(act).all():             # BlueSky reads the text "nan" as an airport name: no change
                 act[:] = 0.0
                 self._cmd_stats[a]["act_nonfinite"] += 1
-            idx = bs.traf.id2idx(self._ac_id(a))
+            idx = bs.traf.id2idx(a)
             if mask:
                 ex = np.clip(act, -1.0, 1.0)
             if idx >= 0:
-                goal = (inner.goal_lat, inner.goal_lon) if self.setting == "single" else inner._goal[a]
+                goal = inner._goal[a]
                 if self.v2.get("mask_area_goal", 0):   # approach point of a goal inside or near an area
                     goal = self._goal_fix.get(a, {}).get("eff") or goal
                 qdr, dist_nm = kwikqdrdist(bs.traf.lat[idx], bs.traf.lon[idx], goal[0], goal[1])
                 if self.v2.get("mask_route", 0):        # route around the areas (2026-11-22, rl_tf/route.py)
                     qdr, dist_nm = self._route_ref(a, float(qdr), float(dist_nm), float(bs.traf.hdg[idx]))
                 if mask:                               # heading mask (2026-11-21), rl_tf/heading_mask.py
-                    ex0 = self._mask_turn(a, float(qdr), float(dist_nm) * NM2KM, float(bs.traf.hdg[idx]), ex[0], idx)
-                    if not shadow:                     # shadow: the costs and counts are kept, the policy action flies
-                        ex[0] = ex0
+                    ex[0] = self._mask_turn(a, float(qdr), float(dist_nm) * NM2KM, float(bs.traf.hdg[idx]), ex[0], idx)
                     target = float(qdr) + float(ex[0]) * self.v2["goal_offset_deg"]
                 else:
                     target = float(qdr) + float(np.clip(act[0], -1.0, 1.0)) * self.v2["goal_offset_deg"]
-                if not hasattr(self, "_intent"):
-                    self._intent = {}
                 _d = (target - float(bs.traf.hdg[idx]) + 180.0) % 360.0 - 180.0   # fix 2026-11-24: the heading
                 _dh = float(inner.d_heading)                                   # BlueSky is given (turn clipped)
-                self._intent[self._ac_id(a)] = (float(bs.traf.hdg[idx]) + float(np.clip(_d, -_dh, _dh))) % 360.0
+                self._intent[a] = (float(bs.traf.hdg[idx]) + float(np.clip(_d, -_dh, _dh))) % 360.0
                 if int(self.v2.get("mask_intent", 0)) >= 2:   # the full commanded heading (the plan of this aircraft)
-                    self._intent[self._ac_id(a)] = target % 360.0
+                    self._intent[a] = target % 360.0
                 delta = (target - float(bs.traf.hdg[idx]) + 180.0) % 360.0 - 180.0
                 act[0] = float(np.clip(delta / float(inner.d_heading), -1.0, 1.0))
-                spd_pol = float(act[1]) if len(act) > 1 else None
-                if len(act) > 1 and float(self.v2.get("mask_speed_floor", -1.0)) > -1.0:   # speed floor (2026-11-24)
-                    act[1] = max(float(act[1]), float(self.v2["mask_speed_floor"]))
-                if self.v2.get("mask_route_fast", 0.0) and len(act) > 1 and self._route_stats.get(a, {}).get("fast") \
-                        and not self._route_stats.get(a, {}).get("off"):
-                    act[1] = 1.0                       # long route for the time left: faster
-                if self.v2.get("mask_oneway_slow", 0) and len(act) > 1 and self._route_stats.get(a, {}).get("ow_noalt"):
-                    act[1] = -1.0                      # one-way rule: yield without another route = arrive later
                 if self.v2.get("mask_goal_slow", 0) and len(act) > 1:    # no circling around the goal (2026-11-25)
-                    g_real = (inner.goal_lat, inner.goal_lon) if self.setting == "single" else inner._goal[a]
+                    g_real = inner._goal[a]
                     q_g, d_g = kwikqdrdist(bs.traf.lat[idx], bs.traf.lon[idx], g_real[0], g_real[1])
                     if float(d_g) * NM2KM < _hm.GOAL_SLOW_KM and \
                             abs((float(q_g) - float(bs.traf.hdg[idx]) + 180.0) % 360.0 - 180.0) > _hm.GOAL_SLOW_DEG:
                         act[1] = -1.0
                 if mask and self._fb2_spd.get(a, 0) and len(act) > 1:   # fb2 trap: speed action of this decision
                     act[1] = float(self._fb2_spd[a])
-                if shadow and spd_pol is not None:     # shadow: no speed rule of the shield acts
-                    act[1] = spd_pol
                 if not np.isfinite(act).all():
                     act[:] = 0.0
                     self._cmd_stats[a]["act_nonfinite"] += 1
@@ -330,67 +239,43 @@ class FlightEnv:
         st = self._route_stats.setdefault(a, dict(dec=0, via=0, off=0, hist=[]))
         st["dec"] += 1
         h = st["hist"]
-        cool = int(self.v2.get("mask_route_cooldown", 0))
-        if st["off"] and cool > 0 and st["dec"] >= st.get("off_until", 0):   # cooldown over (2026-11-23)
-            st["off"] = 0
-            h.clear()
         plan = None
         reason = None                                  # reason of the route plan (goal rescue)
         prog = dist_nm                                 # progress measure: straight goal distance (NM), as before
         if not st["off"]:
             g = self._geom[a]
-            zones = g["zones"] if self.zone_margin_km <= 0.0 else self._true_zones(a)
-            zones = self._zones_outside(zones)
             gx, gy = g["goal"]
-            margin = float(self.v2["mask_route_km"]) * (1 + st.get("lvl", 0))
-            look = float(self.v2.get("mask_route_look_km", 0.0)) or None
-            (nx, ny), plen = self._plan_route(zones, g, margin, look, a)
+            (nx, ny), plen = self._plan_route(self._zones_outside(g["zones"]), g, float(self.v2["mask_route_km"]), a)
             why = st.setdefault("why", {})
             why[_route.LAST_REASON[0]] = why.get(_route.LAST_REASON[0], 0) + 1
             reason = _route.LAST_REASON[0]
             plan = (nx, ny, gx, gy)
-            ff = float(self.v2.get("mask_route_fast", 0.0))
-            if ff > 0.0:                               # a long route for the time left: fly faster (2026-11-25)
-                import bluesky as bs
-                i_ = bs.traf.id2idx(self._ac_id(a))
-                gs_ = max(float(bs.traf.gs[i_]), 50.0) if i_ >= 0 else 150.0
-                st["fast"] = plen > ff * float(g.get("time_left", 1.0)) * float(self.env.unwrapped.episode_time_limit) * gs_ / 1000.0
             if self.v2.get("mask_route_progress", 0):  # 2026-11-23: remaining path length (NM); a detour
                 prog = plen / NM2KM                    # around areas then counts as progress
         h.append(prog)
         guard = int(self.v2.get("mask_route_guard", 1))
         if guard and not st["off"] and len(h) > ROUTE_WINDOW and h[-1 - ROUTE_WINDOW] - prog < ROUTE_MIN_PROGRESS_NM:
-            if guard == 2 and int(st.get("opt", 0)) < max(int(self.v2.get("mask_route_levels", 4)), 4) - 1:   # next route option, new window (2026-11-25)
+            if guard == 2 and int(st.get("opt", 0)) < ROUTE_LEVELS - 1:   # next route option, new window (2026-11-25)
                 st["opt"] = int(st.get("opt", 0)) + 1
                 st["n_opt"] = st.get("n_opt", 0) + 1
                 h.clear()
                 h.append(prog)
-            elif self.v2.get("mask_route_escalate", 0) and st.get("lvl", 0) < 2:   # re-plan wider (2026-11-23)
-                st["lvl"] = st.get("lvl", 0) + 1
-                st["n_esc"] = st.get("n_esc", 0) + 1
-                h.clear()
-                h.append(prog)                         # fix 2026-11-24: window restarts with the current value
-                (nx, ny), plen = self._plan_route(zones, g, float(self.v2["mask_route_km"]) * (1 + st["lvl"]),
-                                                  look, a)   # re-plan now (fix)
-                plan = (nx, ny, gx, gy)
             else:
                 st["off"] = 1
                 st["n_off"] = st.get("n_off", 0) + 1
-                st["off_until"] = st["dec"] + cool
-                st["lvl"] = 0
         K = float(self.v2.get("mask_rescue", 0.0))
         if K > 0.0:                                    # goal rescue (2026-11-29): see rl_tf/heading_mask.py
             fx = self._goal_fix.get(a)
             if fx is not None and not fx.get("cross") and not fx.get("crossed") and \
                     (st["off"] or reason in ("no_path", "near_fail")):
                 import bluesky as bs
-                i_ = bs.traf.id2idx(self._ac_id(a))
+                i_ = bs.traf.id2idx(a)
                 gs_ = max(float(bs.traf.gs[i_]), 50.0) if i_ >= 0 else 150.0
                 left_km = float(self._geom[a].get("time_left", 1.0)) * float(self.env.unwrapped.episode_time_limit) * gs_ / 1000.0
                 if left_km < K * dist_nm * NM2KM:      # the time left is short for the straight distance
                     fx["cross"] = fx["rescue"] = True
         if st["off"]:
-            getattr(self, "_claims", {}).pop(a, None)  # no route: no passage claim (one-way rule)
+            self._claims.pop(a, None)                  # no route: no passage claim (one-way rule)
             return qdr, dist_nm
         nx, ny, gx, gy = plan
         if abs(nx - gx) < 1e-9 and abs(ny - gy) < 1e-9:
@@ -403,19 +288,7 @@ class FlightEnv:
         the last observation (areas and sector, own frame). Counts the decision in the flight statistics."""
         v2, g = self.v2, self._geom[a]
         G = float(v2["goal_offset_deg"])
-        zones = g["zones"] if self.zone_margin_km <= 0.0 else self._true_zones(a)
-        zones_nowait = None
-        wk = self._route_stats.get(a, {}).get("ow_wait_k") if v2.get("mask_oneway_wait", 0) else None
-        if wk and getattr(self, "_gaps", None):        # one-way rule: wait outside these passages (2026-11-25)
-            o_ = np.zeros((1, 2))
-            extra = [to_own_frame(self._gaps[k][:, 0], self._gaps[k][:, 1], g["own_lat"], g["own_lon"], g["own_hdg"])
-                     for k in wk if k < len(self._gaps)]
-            extra = [w for w in extra if not points_in_polygon(o_, w)[0]]
-            if extra:
-                zones_nowait = zones
-                zones = list(zones) + extra
-                rs = self._route_stats[a]
-                rs["ow_waited"] = rs.get("ow_waited", 0) + 1
+        zones = g["zones"]
         rs_ = self._route_stats.get(a, {})
         ow_turn = False                                # full turn of the one-way rule in progress
         if v2.get("mask_oneway_orbit", 0) and rs_.get("orbit", 0) > 0:   # one-way rule: full turn before a passage
@@ -425,48 +298,34 @@ class FlightEnv:
         goal_rel = (qdr - hdg + 180.0) % 360.0 - 180.0
         cur_off = (hdg - qdr + 180.0) % 360.0 - 180.0
         req = float(turn) * G
-        if v2.get("mask_sector_back", 0) and g.get("sector") is not None:   # outside the sector: fly to the goal
-            s_ = np.asarray(g["sector"], dtype=np.float64).reshape(-1, 2)
-            if len(s_) >= 3 and not points_in_polygon(np.zeros((1, 2)), s_)[0]:
-                turn, req = 0.0, 0.0
-                st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                st0["sec_back"] = st0.get("sec_back", 0) + 1
         if v2.get("mask_mode", "ray") == "arc":        # predicted path with the BlueSky turn model (traffic.py)
             import bluesky as bs
             tas = max(float(bs.traf.tas[idx]), 1.0)
             phi = float(bs.traf.ap.turnphi[idx])
             bank = phi if phi > 1e-12 else float(bs.traf.ap.bankdef[idx])
             rate = float(np.degrees(9.80665 * np.tan(bank) / tas))
-            ag = bool(v2.get("mask_area_goal", 0))
-            smk = float(v2.get("mask_sector_margin_km", 0.0))
-            if ag:                                     # the real goal ends the path check; no shorter block distance
+            if v2.get("mask_area_goal", 0):            # the real goal ends the path check; no shorter block distance
                 gr = g.get("goal_real", g["goal"])
-                mk_geo = lambda zz: mask_polys(zz, g["sector"], v2["mask_margin_km"], bool(v2["mask_sector"]),
-                                               keep_inside=True, cap=(float(gr[0]), float(gr[1]), _hm.CAP_KM),
-                                               sector_margin_km=smk)
+                geo = mask_polys(zones, g["sector"], v2["mask_margin_km"], keep_inside=True,
+                                 cap=(float(gr[0]), float(gr[1]), _hm.CAP_KM))
                 goal_km = np.inf
             else:
-                mk_geo = lambda zz: mask_polys(zz, g["sector"], v2["mask_margin_km"], bool(v2["mask_sector"]),
-                                               sector_margin_km=smk)
-            geo = mk_geo(zones)
+                geo = mask_polys(zones, g["sector"], v2["mask_margin_km"])
             intr = None
             if v2.get("mask_intruders", 0):            # other aircraft: absolute velocity = relative + own (own frame)
                 gs = float(bs.traf.gs[idx])
                 vel = np.asarray(g["aircraft_vel"], dtype=np.float64).reshape(-1, 2) + np.array([gs, 0.0])
-                intr = dict(pos=g["aircraft"], vel=vel, sep_km=float(v2["mask_intr_nm"]) * NM2KM,
-                            horizon_s=float(v2["mask_intr_horizon_s"]),
+                intr = dict(pos=g["aircraft"], vel=vel, sep_km=_hm.INTR_NM * NM2KM, horizon_s=_hm.INTR_HORIZON_S,
                             near_km=float(v2.get("mask_near_nm", 0.0)) * NM2KM,
                             near_floor_km=float(v2.get("mask_near_floor_nm", 0.0)) * NM2KM)
-                if v2.get("mask_intent", 0) and self.setting != "single":   # intent sharing (2026-11-24)
-                    intr["tracks"] = self._intent_tracks(idx, g, float(v2["mask_intr_horizon_s"]))
+                if v2.get("mask_intent", 0):           # intent sharing (2026-11-24)
+                    intr["tracks"] = self._intent_tracks(idx, g, _hm.INTR_HORIZON_S)
                     intr["fb_tracks"] = int(v2.get("mask_intent", 0)) >= 2
-            off = None
-            hold_mode = int(v2.get("mask_hold", 0))
             sep_km = intr["sep_km"] if intr is not None else 0.0
             pref_km = float(v2.get("mask_pref_nm", 0.0)) * NM2KM
 
             def grid_free():                           # share of the grid headings that are free for the shield
-                c_ = np.linspace(-G, G, int(round(2.0 * G / float(v2["mask_step_deg"]))) + 1)
+                c_ = np.linspace(-G, G, int(round(2.0 * G / _hm.STEP_DEG)) + 1)
                 s_, p_ = offset_check(geo, goal_rel, c_, v2["mask_dist_km"], tas, rate, goal_km, intr)
                 return float((s_ & (p_ >= sep_km)).mean())
 
@@ -515,7 +374,7 @@ class FlightEnv:
                         turn, req, p1_set = 0.0, 0.0, True
                         st0["obreak"] = st0.get("obreak", 0) + 1
                         if rs_.get("off"):             # the route comes back: first option, new progress window
-                            rs_["off"], rs_["opt"], rs_["lvl"] = 0, 0, 0
+                            rs_["off"], rs_["opt"] = 0, 0
                             rs_["hist"].clear()
                             st0["obroute"] = st0.get("obroute", 0) + 1
                     elif ((int(v2.get("mask_orbit_sticky", 0)) and ob["sticky"]) or deadline) and near_ok and ob_free():
@@ -523,66 +382,17 @@ class FlightEnv:
                         st0["obstick"] = st0.get("obstick", 0) + 1
                 if deadline and near_ok:
                     self._fb2_spd[a] = 1               # and the higher speed (a trap fallback sets its own speed)
-            cy = float(v2.get("mask_cluster_yield", 0.0))
-            if cy > 0.0 and intr is not None and self.setting != "single":   # early yield in a cluster (2026-11-26)
-                pos_c = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
-                oth_c = [k for k in range(bs.traf.ntraf) if k != idx]
-                near_c = [k for m_, k in enumerate(oth_c) if m_ < len(pos_c)
-                          and float(np.hypot(pos_c[m_, 0], pos_c[m_, 1])) <= _hm.CLUSTER_KM]
-                if len(near_c) >= _hm.CLUSTER_MIN and any(k < idx for k in near_c) and grid_free() < cy:
-                    self._fb2_spd[a] = -1
-                    st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                    st0["cyield"] = st0.get("cyield", 0) + 1
-            hs = self._hold.get(a) if hold_mode else None
-            if hs is not None:                         # commitment (mask_hold): keep the heading the mask chose
-                h_off = (hs["hdg"] - qdr + 180.0) % 360.0 - 180.0
-                st_, sp_ = offset_check(geo, goal_rel, [h_off, 0.0], v2["mask_dist_km"], tas, rate, goal_km, intr)
-                turning = abs((hs["hdg"] - hdg + 180.0) % 360.0 - 180.0) > _hm.HOLD_TURN_DEG
-                hs["n"] += 1
-                if (not turning and st_[1] and sp_[1] >= max(pref_km, sep_km)) or hs["n"] > _hm.HOLD_MAX:
-                    self._hold.pop(a)                  # clear of conflict, or held too long: back to the policy
-                elif st_[0] and sp_[0] >= sep_km:
-                    off, proj, fb = float(h_off), True, False
-                    st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                    st0["hold"] = st0.get("hold", 0) + 1
-                else:
-                    self._hold.pop(a)                  # the committed heading is not free any more: choose again
-            if off is None:
-                off, proj, fb = choose_offset_arc(geo, goal_rel, req, cur_off, G, v2["mask_dist_km"],
-                                                  v2["mask_step_deg"], tas, rate, goal_km, intr,
-                                                  float(v2.get("mask_starboard", 0.0)), pref_km,
-                                                  int(v2.get("mask_pref_req", 0)),
-                                                  float(v2.get("mask_deadend_km", 0.0)))
-                if fb and zones_nowait is not None and int(v2.get("mask_oneway_wait", 0)) < 0:
-                    geo = mk_geo(zones_nowait)         # trap with the closed passage: open it for this decision
-                    off, proj, fb = choose_offset_arc(geo, goal_rel, req, cur_off, G, v2["mask_dist_km"],
-                                                      v2["mask_step_deg"], tas, rate, goal_km, intr,
-                                                      float(v2.get("mask_starboard", 0.0)), pref_km,
-                                                      int(v2.get("mask_pref_req", 0)),
-                                                      float(v2.get("mask_deadend_km", 0.0)))
-                if hold_mode and proj and not fb:
-                    big = abs((qdr + off - hdg + 180.0) % 360.0 - 180.0) > _hm.HOLD_BIG_DEG
-                    rs, rp = offset_check(geo, goal_rel, [req], v2["mask_dist_km"], tas, rate, goal_km, intr)
-                    hard = bool(rs[0]) and rp[0] < sep_km      # traffic blocked a statically free request
-                    soft = bool(rs[0]) and rp[0] >= sep_km     # free but marginal request (mask_pref_req)
-                    if hold_mode >= 3 or big or hard or (hold_mode >= 2 and soft):
-                        self._hold[a] = dict(hdg=(qdr + off) % 360.0, n=0)
-            if proj and not fb and intr is not None and v2.get("mask_speed", 0):   # speed before turning (2026-11-23)
-                spd = speed_option(geo, goal_rel, req, tas, rate, v2["mask_dist_km"], goal_km, intr,
-                                   float(v2["mask_fb2_dv_ms"]))
-                if spd:
-                    off, proj = req, False
-                    self._fb2_spd[a] = spd
-                    st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                    st0["spd"] = st0.get("spd", 0) + 1
+            off, proj, fb = choose_offset_arc(geo, goal_rel, req, cur_off, G, v2["mask_dist_km"], _hm.STEP_DEG, tas,
+                                              rate, goal_km, intr, pref_km, int(v2.get("mask_pref_req", 0)),
+                                              float(v2.get("mask_deadend_km", 0.0)))
             tight = int(v2.get("mask_tight", 0))
             t_off = None
             if fb and tight == 1:                      # trap: headings that keep a free turning circle (2026-11-25)
-                t_off = choose_tight(geo, goal_rel, req, cur_off, G, v2["mask_step_deg"], tas, rate, intr, pref_km)
-            rules = int(v2.get("mask_trap_rules", 0)) if (fb and intr is not None and self.setting != "single") else 0
+                t_off = choose_tight(geo, goal_rel, req, cur_off, G, _hm.STEP_DEG, tas, rate, intr, pref_km)
+            rules = int(v2.get("mask_trap_rules", 0)) if (fb and intr is not None) else 0
             keep, gives_way = False, False
             if rules & 5:                              # shared trap (2026-11-25): another aircraft in trap fallback near
-                last = getattr(self, "_trap_last", {})
+                last = self._trap_last
                 pos_ = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
                 others_ = [k for k in range(bs.traf.ntraf) if k != idx]
                 part = [k for m_, k in enumerate(others_) if m_ < len(pos_)
@@ -613,38 +423,27 @@ class FlightEnv:
                 pass
             elif fb and t_off is None and v2.get("mask_fb2", 0) and rules:   # trap rules of 2026-11-25
                 from .heading_mask import choose_trap_fb3
-                off, spd, lvl = choose_trap_fb3(geo, goal_rel, req, cur_off, v2["mask_dist_km"], v2["mask_step_deg"],
-                                                tas, rate, goal_km, intr, float(v2["mask_fb2_dv_ms"]),
+                off, spd, lvl = choose_trap_fb3(geo, goal_rel, req, cur_off, v2["mask_dist_km"], _hm.STEP_DEG,
+                                                tas, rate, goal_km, intr, _hm.FB2_DV_MS,
                                                 los_first=bool(rules & 2), yield_slow=bool(rules & 4) and gives_way,
-                                                los_km=float(v2.get("mask_trap_los_nm", 5.0)) * NM2KM,
-                                                no_exit=int(v2.get("mask_trap_noexit", 0)))
+                                                los_km=float(v2.get("mask_trap_los_nm", 5.0)) * NM2KM)
                 self._fb2_spd[a] = spd
                 if lvl >= 1.0 and tight == 2:          # no free and separated heading: the weaker static test first
-                    t_off = choose_tight(geo, goal_rel, req, cur_off, G, v2["mask_step_deg"], tas, rate, intr,
+                    t_off = choose_tight(geo, goal_rel, req, cur_off, G, _hm.STEP_DEG, tas, rate, intr,
                                          pref_km, full=True)
                     if t_off is not None:
                         self._fb2_spd[a] = 0
-                th_nm = float(v2.get("mask_trap_hold", 0.0))
-                if t_off is None and lvl == 1.0 and th_nm > 0.0:   # hold before enter (2026-11-26)
-                    t_off = _hm.choose_trap_hold(geo, goal_rel, cur_off, v2["mask_step_deg"], tas, rate, intr,
-                                                 th_nm * NM2KM)
-                    if t_off is not None:
-                        self._fb2_spd[a] = 0
-                        st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                        st0["thold"] = st0.get("thold", 0) + 1
                 if t_off is None and lvl == 1.0:
                     st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
                     st0["tarea"] = st0.get("tarea", 0) + 1
             elif fb and t_off is None and v2.get("mask_fb2", 0):   # trap: full circle and speed (2026-11-23)
-                off, spd = choose_trap_fb2(geo, goal_rel, req, cur_off, v2["mask_dist_km"], v2["mask_step_deg"],
-                                           tas, rate, goal_km, intr, float(v2["mask_fb2_dv_ms"]))
-                if not hasattr(self, "_fb2_spd"):
-                    self._fb2_spd = {}
+                off, spd = choose_trap_fb2(geo, goal_rel, req, cur_off, v2["mask_dist_km"], _hm.STEP_DEG,
+                                           tas, rate, goal_km, intr, _hm.FB2_DV_MS)
                 self._fb2_spd[a] = spd
                 if tight == 2 and intr is not None:    # the full circle has no free heading: weaker static test
                     s2, p2 = offset_check(geo, goal_rel, [off], v2["mask_dist_km"], tas, rate, goal_km, intr)
                     if not (s2[0] and p2[0] >= sep_km):
-                        t_off = choose_tight(geo, goal_rel, req, cur_off, G, v2["mask_step_deg"], tas, rate, intr,
+                        t_off = choose_tight(geo, goal_rel, req, cur_off, G, _hm.STEP_DEG, tas, rate, intr,
                                              pref_km, full=True)
                         if t_off is not None:
                             self._fb2_spd[a] = 0
@@ -653,9 +452,8 @@ class FlightEnv:
                 st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
                 st0["tight"] = st0.get("tight", 0) + 1
         else:
-            edges = mask_geometry(zones, g["sector"], v2["mask_margin_km"], bool(v2["mask_sector"]))
-            off, proj, fb = choose_offset(edges, goal_rel, req, cur_off, G, v2["mask_dist_km"], v2["mask_step_deg"],
-                                          goal_km)
+            edges = mask_geometry(zones, g["sector"], v2["mask_margin_km"])
+            off, proj, fb = choose_offset(edges, goal_rel, req, cur_off, G, v2["mask_dist_km"], _hm.STEP_DEG, goal_km)
         st = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
         st["dec"] += 1
         if proj:
@@ -663,8 +461,7 @@ class FlightEnv:
             st["angle"] += abs(off - req)
             st["fb"] += int(fb)
         if proj and fb:                                # mask_trap_rules: this aircraft is in trap fallback now
-            self._trap_last = getattr(self, "_trap_last", {})
-            self._trap_last[str(self._ac_id(a))] = getattr(self, "_trap_step", 0)
+            self._trap_last[a] = self._trap_step
             st["trap"] = st.get("trap", 0) + 1         # trap event of the flight
         return off / G if proj else float(turn)
 
@@ -680,7 +477,7 @@ class FlightEnv:
         others = [k for k in range(bs.traf.ntraf) if k != idx]
         pos = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
         out = np.zeros((len(others), P, 2))
-        intent = getattr(self, "_intent", {})
+        intent = self._intent
         for m, k in enumerate(others):
             hk, v = float(bs.traf.hdg[k]), max(float(bs.traf.gs[k]), 1.0)
             tgt = intent.get(str(bs.traf.id[k]), hk)
@@ -704,73 +501,45 @@ class FlightEnv:
                         out[m, int(hit.argmax()):, :] = 1.0e6
         return out
 
-    def _static_free_count(self, a):
-        """Count of statically free candidate headings of aircraft a (mask_order); large = little constrained."""
-        import bluesky as bs
-        v2, g = self.v2, self._geom.get(a)
-        idx = bs.traf.id2idx(self._ac_id(a))
-        if g is None or idx < 0:
-            return 99
-        tas = max(float(bs.traf.tas[idx]), 1.0)
-        phi = float(bs.traf.ap.turnphi[idx])
-        bank = phi if phi > 1e-12 else float(bs.traf.ap.bankdef[idx])
-        rate = float(np.degrees(9.80665 * np.tan(bank) / tas))
-        geo = mask_polys(g["zones"], g["sector"], v2["mask_margin_km"], bool(v2["mask_sector"]), keep_inside=True)
-        G = float(v2["goal_offset_deg"])
-        rel = float(np.degrees(np.arctan2(g["goal"][1], g["goal"][0])))
-        cand = np.linspace(-G, G, int(round(2.0 * G / float(v2["mask_step_deg"]))) + 1)
-        return int(offset_check(geo, rel, cand, v2["mask_dist_km"], tas, rate)[0].sum())
-
-    def _plan_route(self, zones, g, margin, look, a=None):
-        """route_plan for the geometry g of one aircraft, with the route options of 2026-11-25:
-        mask_route_gap_km (narrow passages closed), mask_route_budget / mask_route_guard 2 (route options margin,
-        margin / 2, margin / 4), mask_route_oneway_km (one-way rule). route.LAST_REASON holds the reason of the plan
-        that is returned. See rl_tf/heading_mask.py for each flag."""
+    def _plan_route(self, zones, g, margin, a):
+        """route_plan for the geometry g of aircraft a, with the route options: mask_route_budget / mask_route_guard 2
+        (options margin, margin / 2, margin / 4) and mask_route_oneway_km (one-way rule). route.LAST_REASON holds the
+        reason of the plan that is returned. See rl_tf/heading_mask.py for each flag."""
         v2 = self.v2
-        kw = dict(look_km=look, near_ok=bool(v2.get("mask_route_near", 0)),
-                  sector_margin_km=float(v2.get("mask_route_sector_km", 0.0)))
         goal = (g["goal"][0], g["goal"][1])
         zones = list(zones)
-        W, OW = float(v2.get("mask_route_gap_km", 0.0)), float(v2.get("mask_route_oneway_km", 0.0))
-        oneway = OW > 0.0 and a is not None
+        OW = float(v2.get("mask_route_oneway_km", 0.0))
+        oneway = OW > 0.0
         gp, holds = [], []
-        if W > 0.0 or oneway:
-            if getattr(self, "_gaps", None) is None:
-                self._gaps = self._make_gaps(max(W, OW))
+        if oneway:
+            if self._gaps is None:
+                self._gaps = self._make_gaps(OW)
             o, gg = np.zeros((1, 2)), np.asarray(goal, dtype=np.float64).reshape(1, 2)
             gp = [to_own_frame(v[:, 0], v[:, 1], g["own_lat"], g["own_lon"], g["own_hdg"]) for v in self._gaps]
             holds = [bool(points_in_polygon(o, w)[0] or points_in_polygon(gg, w)[0]) for w in gp]
-        static = [w for w, h in zip(gp, holds) if not h] if W > 0.0 else []
         f = float(v2.get("mask_route_budget", 0.0))
         options = f > 0.0 or int(v2.get("mask_route_guard", 1)) == 2
         st = self._route_stats.setdefault(a, dict(dec=0, via=0, off=0, hist=[]))
         reach, gs = np.inf, 150.0
         if options or oneway:
             import bluesky as bs
-            idx = bs.traf.id2idx(self._ac_id(a)) if a is not None else -1
+            idx = bs.traf.id2idx(a)
             gs = max(float(bs.traf.gs[idx]), 50.0) if idx >= 0 else 150.0
             if f > 0.0:
                 reach = f * float(g.get("time_left", 1.0)) * float(self.env.unwrapped.episode_time_limit) * gs / 1000.0
-        n_lv = max(int(v2.get("mask_route_levels", 4)), 4)       # route options: 4 = margin, / 2, / 4 (as before)
-        fit = reach                                    # a plan fits if it is not longer than this
-        hy = float(v2.get("mask_route_hyst", 0.0))
-        if hy > 0.0 and options and st.get("plen_last") is not None and not st.get("off"):
-            fit = min(reach, hy * float(st["plen_last"]) + _hm.ROUTE_HYST_KM)   # and not much longer than the last plan
 
         def plan(more, commit):
             """((point, length), reason, path) for the areas plus the obstacles `more`."""
-            if options:                                # 0: passages closed, 1: margin, 2: margin / 2, 3: margin / 4
-                levels = [(zones + static + more, margin) if static else None, (zones + more, margin),
-                          (zones + more, 0.5 * margin), (zones + more, 0.25 * margin)]
-                levels += [(zones + more, margin / 2.0 ** j) for j in range(3, n_lv - 1)]   # mask_route_levels > 4
+            if options:                                # route options 1 to 3: margin, margin / 2, margin / 4
+                levels = [None, (zones + more, margin), (zones + more, 0.5 * margin), (zones + more, 0.25 * margin)]
                 best, rejected, k0 = None, False, int(st.get("opt", 0))
                 for k in range(k0, len(levels)):
                     if levels[k] is None:
                         continue
-                    out = route_plan(levels[k][0], goal, levels[k][1], g["sector"], **kw)
+                    out = route_plan(levels[k][0], goal, levels[k][1], g["sector"])
                     why = _route.LAST_REASON[0]
                     if why in ("path", "direct"):
-                        if out[1] <= fit:
+                        if out[1] <= reach:
                             if commit and rejected:    # an earlier option was too long: no way back in this flight
                                 st["opt"] = k
                             if commit:
@@ -788,38 +557,14 @@ class FlightEnv:
                         if doom and st["cross_n"] > int(v2.get("mask_cross_persist", 0)):
                             self._goal_fix[a]["cross"] = True      # the goal cannot be reached in time: cross (see _add_geometry)
                     return best[0], best[1], best[3]
-            elif static:
-                out = route_plan(zones + static + more, goal, margin, g["sector"], **kw)
-                if _route.LAST_REASON[0] not in ("no_path", "near_fail"):
-                    return out, _route.LAST_REASON[0], _route.LAST_PATH[0]
-            out = route_plan(zones + more, goal, margin, g["sector"], **kw)
+            out = route_plan(zones + more, goal, margin, g["sector"])
             return out, _route.LAST_REASON[0], _route.LAST_PATH[0]
 
         out, why, path = plan([], True)
         if oneway:
-            single = self.setting == "single"         # SA: the own aircraft yields to every scripted aircraft
-            now = 0.0 if single else float(self.env.unwrapped.sim_time)
+            now = float(self.env.unwrapped.sim_time)
             cl = self._passage_claims(path, gp, g, now, gs)
-            avoid = [k for k in (self._yield_scripted(cl, gp, g) if single else self._must_yield(a, cl)) if not holds[k]]
-            if single:                                 # keep a closed passage closed for 12 decisions (no alternation)
-                mem = st.setdefault("ow_mem", {})
-                for k in avoid:
-                    mem[k] = int(st.get("dec", 0)) + 12
-                avoid = [k for k, until in mem.items() if until > int(st.get("dec", 0)) and k < len(holds) and not holds[k]]
-            elif int(v2.get("mask_oneway_hold", 0)) > 0:   # memory and a limit of detours per flight (2026-11-25)
-                mem, dec_now = st.setdefault("ow_mem", {}), int(st.get("dec", 0))
-                for k in avoid:
-                    if mem.get(k, -1) > dec_now:
-                        continue                       # already closed for this aircraft
-                    if st.get("ow_n", 0) < _hm.ONEWAY_MAX_YIELDS:
-                        mem[k] = dec_now + int(v2["mask_oneway_hold"])
-                        st["ow_n"] = st.get("ow_n", 0) + 1
-                avoid = [k for k, until in mem.items() if until > dec_now and k < len(holds) and not holds[k]]
-            st["ow_wait_k"], st["ow_noalt"] = [], False
-            swap = (not single) and bool(v2.get("mask_oneway_swap", 0))
-            if swap:                                   # the requests of this aircraft are made again below if needed
-                for key in [x for x, v_ in self._ow_req.items() if v_ == a]:
-                    del self._ow_req[key]
+            avoid = [k for k in self._must_yield(a, cl) if not holds[k]]
             if avoid:
                 out2, why2, path2 = plan([gp[k] for k in avoid], False)
                 if why2 in ("path", "direct") and out2[1] <= min(reach, 2.0 * out[1] + 50.0):
@@ -827,28 +572,13 @@ class FlightEnv:
                     cl = self._passage_claims(path, gp, g, now, gs)
                     st["n_yield"] = st.get("n_yield", 0) + 1
                 else:
-                    if swap:
-                        for (k, b) in list(self._yield.get(a, ())):
-                            if k not in avoid:
-                                continue
-                            if self._ow_req.get((k, a)) == b:     # a was asked, but has no other route either
-                                self._ow_fail.add((k, a))
-                                self._yield[a].discard((k, b))
-                            else:
-                                self._ow_req[(k, b)] = a          # ask the aircraft with priority to take another route
-                    st["ow_noalt"] = any(k in cl and not cl[k][3] for k in avoid)      # must yield, no other route
-                    if (not single) and st["ow_noalt"] and st.get("orbit", 0) <= 0 and \
-                            st.get("orbit_n", 0) < int(v2.get("mask_oneway_orbit", 0)):
+                    noalt = any(k in cl and not cl[k][3] for k in avoid)      # must yield, no other route
+                    if noalt and st.get("orbit", 0) <= 0 and st.get("orbit_n", 0) < int(v2.get("mask_oneway_orbit", 0)):
                         eta = min(cl[k][0] - now for k in avoid if k in cl and not cl[k][3])
                         if 80.0 <= eta <= 500.0:       # one full turn before the passage (2026-11-25)
                             st["orbit"], st["orbit_n"] = _hm.ORBIT_STEPS, st.get("orbit_n", 0) + 1
-                    if st.get("ow_waited", 0) < abs(int(v2.get("mask_oneway_wait", 0))):
-                        st["ow_wait_k"] = [k for k in avoid if k in cl and not cl[k][3]]   # wait outside
-            if not single:
-                self._claims[a] = cl
+            self._claims[a] = cl
         _route.LAST_REASON[0] = why
-        if why in ("path", "direct"):
-            st["plen_last"] = float(out[1])            # length of the plan in use (mask_route_hyst)
         return out
 
     def _passage_claims(self, path, gp, g, now, gs):
@@ -877,33 +607,6 @@ class FlightEnv:
             out[k] = (now + 1000.0 * s_in / gs, now + 1000.0 * s_out / gs, ang, bool(s_in < 1e-6))
         return out
 
-    def _yield_scripted(self, cl, gp, g):
-        """One-way rule, single agent: the passages on the own path that a scripted aircraft (straight line, constant
-        speed) uses in the opposite direction at the same time. The own aircraft always yields."""
-        if not cl:
-            return []
-        pos = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
-        vel = np.asarray(g["aircraft_vel"], dtype=np.float64).reshape(-1, 2).copy()
-        import bluesky as bs
-        idx = bs.traf.id2idx(self._ac_id("own"))
-        vel[:, 0] += float(bs.traf.gs[idx]) if idx >= 0 else 0.0        # relative -> absolute velocity (own frame)
-        out = []
-        for m in range(len(pos)):
-            v = float(np.hypot(vel[m, 0], vel[m, 1]))
-            if v < 1.0:
-                continue
-            clb = self._passage_claims(np.stack([pos[m], pos[m] + vel[m] / v * 250.0]), gp, g, 0.0, v)
-            for k, (tin, tout, ang, inside) in cl.items():
-                if k not in clb:
-                    continue
-                tin_b, tout_b, ang_b, _ = clb[k]
-                if abs((ang - ang_b + 180.0) % 360.0 - 180.0) < 100.0:
-                    continue
-                if tin > tout_b + _hm.ONEWAY_BUFFER_S or tin_b > tout + _hm.ONEWAY_BUFFER_S:
-                    continue
-                out.append(k)
-        return sorted(set(out))
-
     def _must_yield(self, a, cl):
         """One-way rule: the passages (indices) that aircraft a must leave to another aircraft; see heading_mask.py."""
         mine, new, out = self._yield.get(a, set()), set(), []
@@ -918,10 +621,7 @@ class FlightEnv:
                 buf = _hm.ONEWAY_BUFFER_S + (120.0 if (k, b) in mine else 0.0)
                 if tin > tout_b + buf or tin_b > tout + buf:
                     continue                           # not in the passage at the same time
-                if self.v2.get("mask_oneway_swap", 0) and self._ow_req.get((k, a)) == b and not inside \
-                        and (k, a) not in self._ow_fail:
-                    y = True                           # b has no other route and asks a to take one
-                elif (k, a) in self._yield.get(b, ()):
+                if (k, a) in self._yield.get(b, ()):
                     continue                           # the other aircraft already leaves this passage to a
                 elif (k, b) in mine:
                     y = True
@@ -1000,24 +700,10 @@ class FlightEnv:
         self._goal_fix[a] = fx
         return fx
 
-    def _true_zones(self, a):
-        """The real restricted areas in the own frame (the observation may show them grown by zone_margin_km)."""
-        import bluesky as bs
-        idx = bs.traf.id2idx(self._ac_id(a))
-        lat0, lon0, hdg = float(bs.traf.lat[idx]), float(bs.traf.lon[idx]), float(bs.traf.hdg[idx])
-        return [to_own_frame(np.asarray(z.vertices)[:, 0], np.asarray(z.vertices)[:, 1], lat0, lon0, hdg)
-                for z in self.env.unwrapped.scenario.obstacles]
-
     def step(self, actions):
         env_acts = self.env_action(actions)
-        if self.setting == "single":
-            o, r, te, tr, info = self.env.step(np.asarray(env_acts["own"], dtype=np.float64))
-            info = {**info, **self._start_metrics}     # official metrics unchanged; START_KEYS added
-            obs, rew, term, trunc, infos = {"own": o}, {"own": r}, {"own": te}, {"own": tr}, {"own": info}
-            self.agents = [] if (te or tr) else ["own"]
-        else:
-            obs, rew, term, trunc, infos = self.env.step(env_acts)
-            self.agents = list(self.env.agents)
+        obs, rew, term, trunc, infos = self.env.step(env_acts)
+        self.agents = list(self.env.agents)
         self._add_geometry(obs)
         self._route_obs(obs)
         v2 = self.v2
@@ -1027,14 +713,10 @@ class FlightEnv:
             t, zone, ext = float(i["flight_time"]), float(i["restricted_area_events"]), float(i["sector_exit_events"])
             ex = self.last_exec                       # heading mask on: the executed turn action
             turn = float(ex[a][0]) if ex and a in ex else float(actions[a][0])
-            intr = float(i["intrusion_events_no_start"] if v2["skip_start_events"] else i["intrusion_events"])
-            # reward_goal (2026-11-24, documented): "obs" (default) = the goal of the observation, i.e. the route point
-            # while --mask-route-obs is on (the heading penalty then rewards following the route; all route models
-            # were trained so); "real" = always the real goal.
-            if v2.get("reward_goal", "obs") == "real":
-                gx, gy = self._geom[a]["goal"]
-            else:
-                gx, gy = obs[a][GEOM_KEY]["goal"]                      # own frame: origin = own aircraft, x = nose
+            intr = float(i["intrusion_events"])
+            # The goal of the observation: the route point while --mask-route-obs is on (the heading penalty then
+            # rewards following the route; the route models were trained so).
+            gx, gy = obs[a][GEOM_KEY]["goal"]                          # own frame: origin = own aircraft, x = nose
             goal_km = float(np.hypot(gx, gy))
             cos_psi = float(gx) / goal_km if goal_km > 1e-9 else 1.0
             out_rew[a] = (float(rew[a]) + rw["time_penalty"] * (t - p["t"])
@@ -1064,15 +746,12 @@ class FlightEnv:
                 st = self._mask_stats.get(a, dict(dec=0, proj=0, angle=0.0, fb=0))
                 infos[a] = {**infos[a], "mask_decisions": float(st["dec"]), "mask_projected": float(st["proj"]),
                             "mask_angle_sum_deg": float(st["angle"]), "mask_fallbacks": float(st["fb"]),
-                            "mask_speed_changes": float(st.get("spd", 0)), "trap_events": float(st.get("trap", 0)),
+                            "trap_events": float(st.get("trap", 0)),
                             "trap_keep": float(st.get("tkeep", 0)), "trap_yield": float(st.get("tyield", 0)),
                             "trap_area": float(st.get("tarea", 0))}
-                if v2.get("mask_orbit_break", 0) or v2.get("mask_cluster_yield", 0.0) or v2.get("mask_trap_hold", 0.0):
+                if v2.get("mask_orbit_break", 0):
                     infos[a].update(orbit_breaks=float(st.get("obreak", 0)), orbit_route_on=float(st.get("obroute", 0)),
-                                    orbit_sticky=float(st.get("obstick", 0)),
-                                    cluster_yields=float(st.get("cyield", 0)), trap_holds=float(st.get("thold", 0)))
-                if v2.get("mask_sector_back", 0):
-                    infos[a]["sector_back"] = float(st.get("sec_back", 0))
+                                    orbit_sticky=float(st.get("obstick", 0)))
                 if int(v2.get("mask_area_goal", 0)) >= 2 or v2.get("mask_rescue", 0.0):   # crossings (not scored)
                     fx_ = self._goal_fix.get(a, {})
                     infos[a].update(area_cross=float(bool(fx_.get("crossed"))),
@@ -1082,12 +761,9 @@ class FlightEnv:
                 rs = self._route_stats.get(a, {})
                 infos[a] = {**infos[a], "route_via": float(rs.get("via", 0)),
                             "route_off": float(rs.get("off", 0) or rs.get("n_off", 0) > 0),
-                            "route_n_off": float(rs.get("n_off", 0)), "route_n_esc": float(rs.get("n_esc", 0)),
+                            "route_n_off": float(rs.get("n_off", 0)),
                             **{f"route_why_{k}": float(v) for k, v in rs.get("why", {}).items()}}
         return obs, out_rew, {a: bool(term[a]) for a in obs}, {a: bool(trunc[a]) for a in obs}, infos
-
-    def _ac_id(self, a):
-        return self.env.unwrapped.agent if self.setting == "single" else a
 
     def _add_geometry(self, obs):
         """Add the exact simulator geometry for the lidar (own frame, km) to each observation (key GEOM_KEY).
@@ -1096,7 +772,7 @@ class FlightEnv:
         inner = self.env.unwrapped
         sc = inner.scenario
         for a, o in obs.items():
-            idx = bs.traf.id2idx(self._ac_id(a))
+            idx = bs.traf.id2idx(a)
             if idx < 0:
                 o[GEOM_KEY] = self._geom[a]
                 continue
@@ -1106,8 +782,8 @@ class FlightEnv:
             h = np.deg2rad(hdg)                        # velocity of the others minus the own velocity, own frame, m/s
             ve, vn = bs.traf.gseast[others] - bs.traf.gseast[idx], bs.traf.gsnorth[others] - bs.traf.gsnorth[idx]
             vel = np.stack([ve * np.sin(h) + vn * np.cos(h), ve * np.cos(h) - vn * np.sin(h)], axis=-1).reshape(-1, 2)
-            goal = (inner.goal_lat, inner.goal_lon) if self.setting == "single" else inner._goal[a]
-            t_now = float(inner.metrics[inner.agent]["flight_time"]) if self.setting == "single" else float(inner.sim_time)
+            goal = inner._goal[a]
+            t_now = float(inner.sim_time)
             zones = [frame(z.vertices) for z in sc.obstacles]
             goal_real = goal
             if self.v2.get("mask_area_goal", 0):           # areas that hold the goal; approach point
@@ -1128,12 +804,10 @@ class FlightEnv:
                         if fx.get("rescue"):           # goal rescue: the route comes back (first option, new window)
                             rs = self._route_stats.get(a)
                             if rs is not None and rs.get("off"):
-                                rs["off"], rs["opt"], rs["lvl"] = 0, 0, 0
+                                rs["off"], rs["opt"] = 0, 0
                                 rs["hist"].clear()
                 zones = [z for i, z in enumerate(zones) if i not in fx["exempt"]]
                 goal = fx["eff"] or goal
-            if self.zone_margin_km > 0.0:
-                zones = [inflate_polygon(z, self.zone_margin_km) for z in zones]
             g = dict(zones=zones, sector=frame(sc.sector), goal_real=frame([goal_real])[0],
                      aircraft=to_own_frame(bs.traf.lat[others], bs.traf.lon[others], lat0, lon0, hdg).reshape(-1, 2),
                      aircraft_vel=vel, goal=frame([goal])[0], goal_radius=float(inner.distance_margin),
@@ -1155,12 +829,8 @@ class FlightEnv:
             g = o.get(GEOM_KEY)
             if g is None or st.get("off", 0):
                 continue
-            zones = g["zones"] if self.zone_margin_km <= 0.0 else self._true_zones(a)
-            zones = self._zones_outside(zones)
             gx, gy = g["goal"]
-            margin = float(v2["mask_route_km"]) * (1 + st.get("lvl", 0))
-            look = float(v2.get("mask_route_look_km", 0.0)) or None
-            (nx, ny), plen = self._plan_route(zones, g, margin, look, a)
+            (nx, ny), plen = self._plan_route(self._zones_outside(g["zones"]), g, float(v2["mask_route_km"]), a)
             if abs(nx - gx) < 1e-9 and abs(ny - gy) < 1e-9:
                 continue
             if int(v2.get("mask_route_obs", 0)) == 2:  # 2: same direction, at the remaining path length (the policy

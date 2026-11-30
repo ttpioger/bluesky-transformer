@@ -337,40 +337,6 @@ def test_map_image_and_tokens():
     assert sa.keys() == sb.keys() and all(torch.equal(sa[k], sb[k]) for k in sa)     # map off: the same model
 
 
-def test_start_intrusions_left_out():
-    """Fake competition environment: the official metric code (events at the rising edge, time per sample)."""
-    from rl_tf.envs import track_start_intrusions
-
-    class Fake:
-        sim_dt = 1.0
-
-        def __init__(self):
-            self.seq, self.i = [], 0
-
-        def _init_metrics(self, ac):
-            self.m, self._intruders_in_intrusion, self.i = {"intrusion_events": 0, "intrusion_time": 0.0}, set(), 0
-
-        def _update_metrics(self, ac, dt=None):
-            dt = self.sim_dt if dt is None else dt
-            now = set(self.seq[self.i]); self.i += 1
-            self.m["intrusion_events"] += len(now - self._intruders_in_intrusion)
-            self.m["intrusion_time"] += len(now) * dt
-            self._intruders_in_intrusion = now
-
-    env = Fake()
-    out = track_start_intrusions(env)
-    # A is in intrusion at reset, stays 2 s, goes out, comes back 1 s; B starts an intrusion at t = 3 for 2 s
-    env.seq = [{"A"}, {"A"}, {"A"}, {"B"}, {"A", "B"}, set()]
-    env._init_metrics("own"); env._update_metrics("own", dt=0.0)                # reset sample
-    for _ in range(5):
-        env._update_metrics("own")
-    assert env.m == {"intrusion_events": 3, "intrusion_time": 5.0}             # official metrics unchanged
-    assert out == {"start_intrusions": 1, "intrusion_events_no_start": 2, "intrusion_time_no_start": 3.0}
-    env.seq = [set(), {"A"}]                                                    # next flight: no start intrusion
-    env._init_metrics("own"); env._update_metrics("own", dt=0.0); env._update_metrics("own")
-    assert out == {"start_intrusions": 0, "intrusion_events_no_start": 1, "intrusion_time_no_start": 1.0}
-
-
 def _wm_batch(b=4, h=3):
     torch.manual_seed(2)
     st, li = torch.randn(b, h + 1, 28), torch.rand(b, h + 1, 12, 120)

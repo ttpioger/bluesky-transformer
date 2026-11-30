@@ -17,30 +17,19 @@ from __future__ import annotations
 import numpy as np
 from .lidar import ray_segments, polygon_edges, points_in_polygon, inflate_polygon
 
-MASK_KEYS = ["heading_mask", "mask_shadow", "mask_trap_rules", "mask_trap_los_nm", "mask_dist_km", "mask_step_deg",
-    "mask_margin_km", "mask_sector", "mask_mode", "mask_intruders", "mask_intr_nm", "mask_intr_horizon_s",
-    "mask_route", "mask_route_km", "mask_fb2", "mask_fb2_dv_ms", "mask_route_cooldown", "mask_speed",
-    "mask_route_escalate", "mask_route_progress", "mask_route_near", "mask_route_look_km", "mask_route_obs",
-    "mask_speed_floor", "mask_starboard", "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req",
-    "reward_goal", "mask_hold", "mask_area_goal", "mask_order", "mask_route_sector_km", "mask_tight",
-    "mask_route_gap_km", "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km",
-    "mask_oneway_hold", "mask_goal_slow", "mask_oneway_wait", "mask_cross_share", "mask_sector_margin_km",
-    "mask_cross_persist", "mask_oneway_slow", "mask_oneway_swap", "mask_oneway_orbit", "mask_route_fast",
-    "mask_orbit_break", "mask_orbit_hold", "mask_cluster_yield", "mask_trap_hold", "mask_orbit_sticky",
-    "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_route_levels", "mask_route_hyst",
-    "mask_trap_noexit", "mask_sector_back", "mask_rescue", "mask_near_floor_nm"]
-MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_trap_rules=0, mask_trap_los_nm=5.0, mask_dist_km=9.6,
-    mask_step_deg=10.0, mask_margin_km=0.0, mask_sector=1, mask_mode="ray", mask_intruders=0, mask_intr_nm=5.5,
-    mask_intr_horizon_s=120.0, mask_route=0, mask_route_km=5.0, mask_fb2=0, mask_fb2_dv_ms=10.0,
-    mask_route_cooldown=0, mask_speed=0, mask_route_escalate=0, mask_route_progress=0, mask_route_near=0,
-    mask_route_look_km=0.0, mask_route_obs=0, mask_speed_floor=-1.0, mask_starboard=0.0, mask_intent=0,
-    mask_near_nm=0.0, mask_pref_nm=0.0, mask_pref_req=0, reward_goal="obs", mask_hold=0, mask_area_goal=0,
-    mask_order=0, mask_route_sector_km=0.0, mask_tight=0, mask_route_gap_km=0.0, mask_route_budget=0.0,
-    mask_route_guard=1, mask_deadend_km=0.0, mask_route_oneway_km=0.0, mask_oneway_hold=0, mask_goal_slow=0,
-    mask_oneway_wait=0, mask_cross_share=0.9, mask_sector_margin_km=0.0, mask_cross_persist=0, mask_oneway_slow=0,
-    mask_oneway_swap=0, mask_oneway_orbit=0, mask_route_fast=0.0, mask_orbit_break=0, mask_orbit_hold=12,
-    mask_cluster_yield=0.0, mask_trap_hold=0.0, mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0,
-    mask_orbit_clear_km=0.0, mask_route_levels=4, mask_route_hyst=0.0, mask_trap_noexit=0, mask_sector_back=0,
+MASK_KEYS = ["heading_mask", "mask_trap_rules", "mask_trap_los_nm", "mask_dist_km", "mask_margin_km", "mask_mode",
+    "mask_intruders", "mask_route", "mask_route_km", "mask_fb2", "mask_route_progress", "mask_route_obs",
+    "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req", "mask_area_goal", "mask_tight",
+    "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km", "mask_goal_slow",
+    "mask_cross_share", "mask_cross_persist", "mask_oneway_orbit", "mask_orbit_break", "mask_orbit_hold",
+    "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_rescue",
+    "mask_near_floor_nm"]
+MASK_DEFAULTS = dict(heading_mask=0, mask_trap_rules=0, mask_trap_los_nm=5.0, mask_dist_km=9.6, mask_margin_km=0.0,
+    mask_mode="ray", mask_intruders=0, mask_route=0, mask_route_km=5.0, mask_fb2=0, mask_route_progress=0,
+    mask_route_obs=0, mask_intent=0, mask_near_nm=0.0, mask_pref_nm=0.0, mask_pref_req=0, mask_area_goal=0,
+    mask_tight=0, mask_route_budget=0.0, mask_route_guard=1, mask_deadend_km=0.0, mask_route_oneway_km=0.0,
+    mask_goal_slow=0, mask_cross_share=0.9, mask_cross_persist=0, mask_oneway_orbit=0, mask_orbit_break=0,
+    mask_orbit_hold=12, mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0, mask_orbit_clear_km=0.0,
     mask_rescue=0.0, mask_near_floor_nm=0.0)
 # Hail Mary (2026-11-25, MA diagnosis on 13 / 17 with claude_tools/hm_diag.py):
 # mask_hold: commitment. Diagnosis: in 76 of 77 losses of separation both aircraft saw the conflict 70-130 s before,
@@ -170,14 +159,10 @@ MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_trap_rules=0, mask_trap
 #   options before do not fit.
 # mask_route_hyst (H): a plan fits only if it is also not longer than H x the plan of the last decision +
 #   ROUTE_HYST_KM (no jump to a much longer route while a shorter option exists). 0 = off.
-ROUTE_HYST_KM = 20.0
 ORBIT_LIM_DEG = 75.0
 ORBIT_FREE_SHARE = 15.0 / 19.0
 ORBIT_FALL_KM = 2.0
-CLUSTER_KM = 20.0
-CLUSTER_MIN = 2
 ORBIT_STEPS = 23
-ONEWAY_MAX_YIELDS = 2
 CROSS_SHARE = 0.9
 GOAL_SLOW_KM = 15.0
 GOAL_SLOW_DEG = 40.0
@@ -191,9 +176,6 @@ ONEWAY_BUFFER_S = 60.0
 #   rule; the turning circle is the safety rule. In a passage 10-15 km wide, two aircraft can then move to opposite
 #   sides and pass. 1: before the full-circle fallback; 2: after its first rule (free heading in the full circle).
 TIGHT_T_S = 10.0          # decision interval used by the turning-circle test
-HOLD_TURN_DEG = 20.0      # the turn toward the committed heading is complete within this angle
-HOLD_BIG_DEG = 60.0       # a mask correction with a turn larger than this is committed (U-turn direction)
-HOLD_MAX = 18             # decisions; then the commitment ends and the mask chooses again
 CAP_KM = 4.6              # goal capture radius used by the path check (competition: 5.0 km, sampled each second)
 TRAP_LOS_KM = 5.0 * 1.852  # mask_trap_rules: a predicted distance below this is a loss of separation (5 NM)
 TRAP_PAIR_KM = 40.0        # mask_trap_rules: two trapped aircraft within this distance share the trap
@@ -259,6 +241,10 @@ GOAL_NEAR_KM = 1.5        # goal nearer than this to an area (outside): approach
 # (g * tan(bank) / TAS) toward the target heading, then straight. A candidate is blocked if this path enters a mask
 # area or leaves the sector within the block distance. Fallback: the longest free path. Sampling: ARC_DT_S seconds.
 ARC_DT_S = 2.0
+STEP_DEG = 10.0            # grid of the candidate headings (degrees)
+INTR_NM = 5.5              # a candidate is blocked if its predicted distance to another aircraft is below this (NM)
+INTR_HORIZON_S = 120.0     # horizon of the traffic prediction (s)
+FB2_DV_MS = 10.0           # trap fallback: own speed change that is tested (m/s; speed action -1 / +1)
 ARC_FALLBACK_FACTOR = 3.0                              # fallback ranks the free path up to this times the distance
 
 
@@ -266,7 +252,7 @@ def _wrap(deg):
     return (deg + 180.0) % 360.0 - 180.0
 
 
-def mask_geometry(zones, sector, margin_km=0.0, use_sector=True):
+def mask_geometry(zones, sector, margin_km=0.0):
     """Edges for the mask from the polygons of one observation (own frame, km).
     Returns None if the own aircraft is inside a mask area (no mask), else (p, q) of all blocking edges."""
     polys = [np.asarray(z, dtype=np.float64).reshape(-1, 2) for z in zones]
@@ -274,7 +260,7 @@ def mask_geometry(zones, sector, margin_km=0.0, use_sector=True):
     origin = np.zeros((1, 2))
     if any(points_in_polygon(origin, v)[0] for v in polys):
         return None
-    if use_sector and sector is not None:
+    if sector is not None:
         s = np.asarray(sector, dtype=np.float64).reshape(-1, 2)
         if len(s) >= 3 and points_in_polygon(origin, s)[0]:   # outside the sector: the edge does not block
             polys = polys + [s]
@@ -319,10 +305,6 @@ def mask_settings(v2):
     return {k: v2.get(k, MASK_DEFAULTS[k]) for k in MASK_KEYS}
 
 
-def wrap_deg(x):
-    return _wrap(x)
-
-
 def add_mask_args(p, from_checkpoint=False):
     """The mask flags. from_checkpoint (evaluation): default None = the value saved in the model checkpoint."""
     d = (lambda k: None) if from_checkpoint else (lambda k: MASK_DEFAULTS[k])
@@ -342,27 +324,13 @@ def add_mask_args(p, from_checkpoint=False):
                    help="--mask-trap-rules 2: a statically free heading with a predicted distance of at least this "
                         "value ranks before an area entry (default 5 NM = only a predicted loss of separation makes "
                         "the shield enter an area; lower = the predicted distance must be smaller still)." + src)
-    p.add_argument("--mask-shadow", type=int, choices=[0, 1], default=d("mask_shadow"),
-                   help="Training (2026-11-25), with --heading-mask 1: 1 = shadow shield. The shield computes its "
-                        "decision, its statistics and its costs (--mask-proj-penalty, --mask-fallback-penalty), but "
-                        "the aircraft flies the action of the policy (heading and speed). The route reference stays "
-                        "as set by the --mask-route flags. Use --mask-learn policy. Evaluation with the shield: "
-                        "--mask-shadow 0." + src)
     p.add_argument("--mask-dist-km", type=float, default=d("mask_dist_km"),
                    help=f"Blocked heading: an area or the sector edge nearer than this on the heading line "
                         f"(default {MASK_DEFAULTS['mask_dist_km']} km, about 2 A320 turn radii)." + src)
-    p.add_argument("--mask-step-deg", type=float, default=d("mask_step_deg"),
-                   help=f"Grid of candidate offsets (default {MASK_DEFAULTS['mask_step_deg']:g} deg)." + src)
     p.add_argument("--mask-margin-km", type=float, default=d("mask_margin_km"),
                    help="The mask sees each area grown by this margin (default 0 = the real polygons)." + src)
-    p.add_argument("--mask-sector", type=int, choices=[0, 1], default=d("mask_sector"),
-                   help="1: the sector edge also blocks a heading (default 1)." + src)
     p.add_argument("--mask-intruders", type=int, choices=[0, 1], default=d("mask_intruders"),
                    help="Arc mode: 1 = other aircraft (constant velocity) also block a heading." + src)
-    p.add_argument("--mask-intr-nm", type=float, default=d("mask_intr_nm"),
-                   help=f"Least predicted separation (default {MASK_DEFAULTS['mask_intr_nm']} NM)." + src)
-    p.add_argument("--mask-intr-horizon-s", type=float, default=d("mask_intr_horizon_s"),
-                   help=f"Prediction horizon (default {MASK_DEFAULTS['mask_intr_horizon_s']:g} s)." + src)
     p.add_argument("--mask-route", type=int, choices=[0, 1], default=d("mask_route"),
                    help="1: fly around the restricted areas: reference bearing = next point of the shortest "
                         "area-free path (rl_tf/route.py; action_map goal)." + src)
@@ -370,12 +338,6 @@ def add_mask_args(p, from_checkpoint=False):
                    help=f"Margin of the route around each area (default {MASK_DEFAULTS['mask_route_km']:g} km)." + src)
     p.add_argument("--mask-fb2", type=int, choices=[0, 1], default=d("mask_fb2"),
                    help="Arc mode: 1 = trap fallback over the full circle with a speed change (test time)." + src)
-    p.add_argument("--mask-fb2-dv-ms", type=float, default=d("mask_fb2_dv_ms"),
-                   help=f"Speed change tested by fb2 (default {MASK_DEFAULTS['mask_fb2_dv_ms']:g} m/s)." + src)
-    p.add_argument("--mask-route-cooldown", type=int, default=d("mask_route_cooldown"),
-                   help="Decisions the route stays off after the progress guard (0 = rest of the flight)." + src)
-    p.add_argument("--reward-goal", choices=["obs", "real"], default=d("reward_goal"),
-                   help="Reward terms use the observed goal (obs, default) or the real goal (real)." + src)
     p.add_argument("--mask-pref-nm", type=float, default=d("mask_pref_nm"),
                    help="> 0: prefer free headings with predicted separation >= this (NM)." + src)
     p.add_argument("--mask-pref-req", type=int, choices=[0, 1], default=d("mask_pref_req"),
@@ -385,32 +347,16 @@ def add_mask_args(p, from_checkpoint=False):
                         "distance (for example 5.03 = just above the loss-of-separation distance); 0 = off." + src)
     p.add_argument("--mask-near-nm", type=float, default=d("mask_near_nm"),
                    help="> 0: keep aircraft already inside mask_intr_nm in the check with this threshold (NM)." + src)
-    p.add_argument("--mask-hold", type=int, choices=[0, 1, 2, 3], default=d("mask_hold"),
-                   help="Commitment: keep a heading the mask chose while it is free (1: traffic blocked the request, or a "
-                        "large turn; 2: also a marginal request; 3: every correction)." + src)
-    p.add_argument("--mask-oneway-hold", type=int, default=d("mask_oneway_hold"),
-                   help="One-way rule: decisions a left passage stays closed for the aircraft (0 = no memory)." + src)
-    p.add_argument("--mask-oneway-wait", type=int, default=d("mask_oneway_wait"),
-                   help="One-way rule: most decisions per flight an aircraft waits outside a passage (0 = off)." + src)
     p.add_argument("--mask-cross-share", type=float, default=d("mask_cross_share"),
                    help="mask_area_goal 2: cross when the shortest route is longer than this share of the distance the "
                         "aircraft can still fly (default 0.9; grid 9: 0.9 crossed flights that were clean)." + src)
-    p.add_argument("--mask-sector-margin-km", type=float, default=d("mask_sector_margin_km"),
-                   help="The mask sees the sector edge moved inward by this margin (km); 0 = the real edge." + src)
     p.add_argument("--mask-rescue", type=float, default=d("mask_rescue"),
                    help="Goal rescue: with the route off or no route plan, cross the areas on the straight line to the "
                         "goal when time left x ground speed < this value x straight goal distance (0 = off)." + src)
     p.add_argument("--mask-cross-persist", type=int, default=d("mask_cross_persist"),
                    help="mask_area_goal 2: route plans in a row with the cannot-reach test true before the crossing." + src)
-    p.add_argument("--mask-oneway-slow", type=int, choices=[0, 1], default=d("mask_oneway_slow"),
-                   help="One-way rule: 1 = slow down when the aircraft must yield and has no other route." + src)
-    p.add_argument("--mask-oneway-swap", type=int, choices=[0, 1], default=d("mask_oneway_swap"),
-                   help="One-way rule: 1 = the aircraft with priority gives way if the other one has no other route." + src)
     p.add_argument("--mask-oneway-orbit", type=int, default=d("mask_oneway_orbit"),
                    help="One-way rule: full turns per flight before a passage when the aircraft must yield (0 = off)." + src)
-    p.add_argument("--mask-route-fast", type=float, default=d("mask_route_fast"),
-                   help="Speed action +1 when the route is longer than this share of the distance left at the current "
-                        "speed (0 = off)." + src)
     p.add_argument("--mask-orbit-break", type=int, default=d("mask_orbit_break"),
                    help="Limit-orbit breaker: decisions in a row with the request at its limit, free headings and no "
                         "fall of the goal distance; then the route comes back and the request is the reference "
@@ -427,34 +373,10 @@ def add_mask_args(p, from_checkpoint=False):
                         "distance left at the current speed (0 = off)." + src)
     p.add_argument("--mask-orbit-clear-km", type=float, default=d("mask_orbit_clear_km"),
                    help="Breaker: no override with another aircraft within this distance (km; 0 = off)." + src)
-    p.add_argument("--mask-route-levels", type=int, default=d("mask_route_levels"),
-                   help="Route options of the budget rule: 4 = margin, / 2, / 4 (default); 5 adds / 8; 6 adds / 16." + src)
-    p.add_argument("--mask-route-hyst", type=float, default=d("mask_route_hyst"),
-                   help="A route plan fits only if it is not longer than this value x the last plan + 20 km (0 = off)." + src)
-    p.add_argument("--mask-trap-noexit", type=int, choices=[0, 1, 2], default=d("mask_trap_noexit"),
-                   help="2026-11-26 (MA port of the SA rule I1 variant 6), with --mask-trap-rules 2: 1 = the trap "
-                        "fallback takes a heading that is not statically free only if its path stays in the sector "
-                        "(an area entry only, never a sector exit). 2 = a sector exit is taken only if no area entry "
-                        "with separation exists, and before a heading with a predicted loss of separation." + src)
-    p.add_argument("--mask-sector-back", type=int, choices=[0, 1], default=d("mask_sector_back"),
-                   help="2026-11-26 (MA port of the SA option): 1 = while the own aircraft is outside the sector, the "
-                        "request of the policy is replaced by the goal (or route) direction; the mask then acts on "
-                        "this request." + src)
-    p.add_argument("--mask-cluster-yield", type=float, default=d("mask_cluster_yield"),
-                   help="MA: speed action -1 when 2 or more other aircraft are within 20 km, this aircraft does not "
-                        "have the lowest index among them and its free-heading share is below this value (0 = off)."
-                        + src)
-    p.add_argument("--mask-trap-hold", type=float, default=d("mask_trap_hold"),
-                   help="MA trap rule 2: before an area entry or a sector exit, a heading with a free turning circle "
-                        "and a predicted distance of at least this value (NM) to the other aircraft (0 = off)." + src)
     p.add_argument("--mask-goal-slow", type=int, choices=[0, 1], default=d("mask_goal_slow"),
                    help="1: slow down near the goal when the goal is far off the nose (no circling around the goal)." + src)
     p.add_argument("--mask-area-goal", type=int, choices=[0, 1, 2], default=d("mask_area_goal"),
                    help="1: goal capture ends the path check; areas that hold the goal; mask stays on inside an area." + src)
-    p.add_argument("--mask-route-sector-km", type=float, default=d("mask_route_sector_km"),
-                   help="Route: least distance of a route node from the sector edge (km); 0 = off." + src)
-    p.add_argument("--mask-route-gap-km", type=float, default=d("mask_route_gap_km"),
-                   help="Route: passages narrower than this (km) are closed for the route planner; 0 = off." + src)
     p.add_argument("--mask-route-budget", type=float, default=d("mask_route_budget"),
                    help="Route: share of the remaining flight distance a plan may use (0 = off); see heading_mask.py." + src)
     p.add_argument("--mask-route-guard", type=int, choices=[0, 1, 2], default=d("mask_route_guard"),
@@ -465,27 +387,13 @@ def add_mask_args(p, from_checkpoint=False):
                    help="MA one-way rule for passages narrower than this (km); 0 = off." + src)
     p.add_argument("--mask-tight", type=int, choices=[0, 1, 2], default=d("mask_tight"),
                    help="Trap: try headings that keep a free turning circle (weaker static test) before the fallback." + src)
-    p.add_argument("--mask-order", type=int, choices=[0, 1], default=d("mask_order"),
-                   help="MA: 1 = aircraft with fewer statically free headings decide later." + src)
     p.add_argument("--mask-intent", type=int, choices=[0, 1, 2], default=d("mask_intent"),
                    help="MA: predict the other controlled aircraft along their commanded heading (intent sharing)." + src)
-    p.add_argument("--mask-starboard", type=float, default=d("mask_starboard"),
-                   help="Right-hand rule: extra degrees charged to free headings on the port side of the request (0 = off)." + src)
-    p.add_argument("--mask-speed-floor", type=float, default=d("mask_speed_floor"),
-                   help="Speed action at least this value (-1 = off); fb2 speed in traps wins." + src)
     p.add_argument("--mask-route-obs", type=int, choices=[0, 1, 2], default=d("mask_route_obs"),
                    help="1 = the policy sees the route point as its goal while the route is active; 2 = same direction, at the "
                         "remaining path length." + src)
-    p.add_argument("--mask-route-near", type=int, choices=[0, 1], default=d("mask_route_near"),
-                   help="1 = plan the route also when the start or goal is near an area (real areas for those edges)." + src)
-    p.add_argument("--mask-route-look-km", type=float, default=d("mask_route_look_km"),
-                   help="Route look-ahead distance (km); 0 = 10 km." + src)
     p.add_argument("--mask-route-progress", type=int, choices=[0, 1], default=d("mask_route_progress"),
                    help="1 = the route progress guard uses the remaining path length (not the straight goal distance)." + src)
-    p.add_argument("--mask-route-escalate", type=int, choices=[0, 1], default=d("mask_route_escalate"),
-                   help="1 = on a progress-guard event, re-plan the route with margin x2, then x3, before it goes off." + src)
-    p.add_argument("--mask-speed", type=int, choices=[0, 1], default=d("mask_speed"),
-                   help="Arc mode, intruders: 1 = try a speed change before turning away from traffic." + src)
     p.add_argument("--mask-mode", choices=["ray", "arc"], default=d("mask_mode"),
                    help="ray: straight line along the target heading (default). arc: predicted flight path with "
                         "the BlueSky turn rate from the current heading." + src)
@@ -496,9 +404,9 @@ def mask_overrides(args):
     return {k: getattr(args, k) for k in MASK_KEYS if getattr(args, k, None) is not None}
 
 
-def mask_polys(zones, sector, margin_km=0.0, use_sector=True, keep_inside=False, cap=None, sector_margin_km=0.0):
+def mask_polys(zones, sector, margin_km=0.0, keep_inside=False, cap=None):
     """Arc mode: (areas, sector or None) from the polygons of one observation, or None if the own aircraft is inside
-    a mask area (no mask). The sector is None when it does not block (off, or the own aircraft is outside it).
+    a mask area (no mask). The sector is None when it does not block (the own aircraft is outside it).
     keep_inside (mask_area_goal): inside an area, the other areas still block (never None). cap: (x, y, radius km) of
     the goal capture circle, third item of the result (see free_path)."""
     polys = [np.asarray(z, dtype=np.float64).reshape(-1, 2) for z in zones]
@@ -519,17 +427,10 @@ def mask_polys(zones, sector, margin_km=0.0, use_sector=True, keep_inside=False,
         if any(points_in_polygon(origin, v)[0] for v in polys):
             return None
     sec = None
-    if use_sector and sector is not None:
+    if sector is not None:
         s = np.asarray(sector, dtype=np.float64).reshape(-1, 2)
         if len(s) >= 3 and points_in_polygon(origin, s)[0]:
             sec = s
-            if sector_margin_km > 0.0:                 # the edge moved inward (2026-11-25); inside the band: real edge
-                from shapely.geometry import Polygon
-                gsh = Polygon(s).buffer(-float(sector_margin_km), join_style="mitre")
-                if not gsh.is_empty and gsh.geom_type == "Polygon":
-                    s2 = np.asarray(gsh.exterior.coords, dtype=np.float64)[:-1]
-                    if points_in_polygon(origin, s2)[0]:
-                        sec = s2
     return (polys, sec) if cap is None else (polys, sec, cap)
 
 
@@ -603,8 +504,7 @@ def min_separation(target_rel_deg, speed_ms, turn_rate_dps, intr):
 
 
 def choose_offset_arc(geo, goal_rel_deg, req_off, cur_off, goal_offset_deg, dist_km, step_deg, speed_ms,
-                      turn_rate_dps, goal_km=np.inf, intr=None, starboard_deg=0.0, pref_km=0.0, pref_req=0,
-                      deadend_km=0.0):
+                      turn_rate_dps, goal_km=np.inf, intr=None, pref_km=0.0, pref_req=0, deadend_km=0.0):
     """Arc mode of choose_offset (same rules; the free distance is along the predicted path). intr: see
     min_separation (None = static geometry only)."""
     if geo is None and intr is None:
@@ -651,7 +551,7 @@ def choose_offset_arc(geo, goal_rel_deg, req_off, cur_off, goal_offset_deg, dist
             ok = okp
         elif soft:
             return float(req_off), False, False        # marginal request, but no better heading: keep it
-    gap = np.abs(cand - req_off) + float(starboard_deg) * (cand < req_off - 1e-9)   # right-hand rule (fixed: arc mode)
+    gap = np.abs(cand - req_off)
     best = gap[ok].min()
     tied = np.flatnonzero(ok & (np.abs(gap - best) <= 1e-9))
     k = tied[int(np.abs(cand[tied] - cur_off).argmin())]
@@ -725,26 +625,6 @@ def choose_tight(geo, goal_rel_deg, req_off, cur_off, goal_offset_deg, step_deg,
     return float(cand[tied[int(np.abs(_wrap(cand[tied] - cur_off)).argmin())]])
 
 
-def choose_trap_hold(geo, goal_rel_deg, cur_off, step_deg, speed_ms, turn_rate_dps, intr, sep_min_km):
-    """mask_trap_hold: among the headings of the full circle that keep a free turning circle (loiter_ok) and a
-    predicted distance >= sep_min_km to every other aircraft (separation_all: aircraft already near count from
-    FB2_NEAR_T0_S on), the one with the largest distance; equal: nearest to the current heading. Returns the offset
-    (degrees from the reference bearing) or None."""
-    if intr is None:
-        return None
-    cand = np.arange(-180.0, 180.0, float(step_deg))
-    ok = loiter_ok(geo, goal_rel_deg + cand, speed_ms, turn_rate_dps)
-    if not ok.any():
-        return None
-    sep = separation_all(goal_rel_deg + cand, speed_ms, turn_rate_dps, intr)
-    ok &= sep >= float(sep_min_km)
-    if not ok.any():
-        return None
-    best = sep[ok].max()
-    tied = np.flatnonzero(ok & (sep >= best - 1e-9))
-    return float(cand[tied[int(np.abs(_wrap(cand[tied] - cur_off)).argmin())]])
-
-
 FB2_NEAR_T0_S = 30.0                                   # near aircraft: separation counted from this time on
 
 
@@ -809,7 +689,7 @@ def choose_trap_fb2(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
 
 
 def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, speed_ms, turn_rate_dps, goal_km,
-                    intr, dv_ms, los_first=False, yield_slow=False, los_km=None, no_exit=False):
+                    intr, dv_ms, los_first=False, yield_slow=False, los_km=None):
     """Trap fallback with the MA trap rules of 2026-11-25 (mask_trap_rules); as choose_trap_fb2 with other ranks.
     Candidates: offsets over the full circle x own speed. Levels, best first:
     0   statically free, separation >= sep_km: nearest to req_off (as fb2 rule 1);
@@ -820,9 +700,6 @@ def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
     2   statically free, predicted loss of separation: the largest separation (as fb2 rule 2);
     3   nothing: the longest free path (as fb2 rule 3).
     yield_slow: the lower speed is tested first, and levels >= 2 use the speed action -1.
-    no_exit (mask_trap_noexit, 2026-11-26): level 1 takes only headings whose path stays in the sector.
-    no_exit 2 (2026-11-27): as 1, and the headings that leave the sector (separation >= sep_km) are level 1.5: after
-        an area entry, before a predicted loss of separation (no_exit 1 drops them and so adds intrusions).
     Returns (offset deg, speed action -1 / 0 / +1, level)."""
     if geo is None:
         geo = ([], None)
@@ -830,10 +707,6 @@ def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
     cand = np.arange(-180.0, 180.0, float(step_deg))
     d = free_path(geo, goal_rel_deg + cand, speed_ms, turn_rate_dps, ARC_FALLBACK_FACTOR * dkm)
     ok_s = d >= dkm
-    in_sec = np.ones(len(cand), dtype=bool)
-    if no_exit and geo[1] is not None:
-        in_sec = free_path(([], geo[1]) + tuple(geo[2:]), goal_rel_deg + cand, speed_ms, turn_rate_dps,
-                           ARC_FALLBACK_FACTOR * dkm) >= dkm
     if intr is None:
         o, s = choose_trap_fb2(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, speed_ms, turn_rate_dps, goal_km,
                                None, dv_ms)
@@ -851,10 +724,8 @@ def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
                 key = (0.0, abs(_wrap(cand[k] - req_off)), rank, abs(_wrap(cand[k] - cur_off)))
             elif ok_s[k] and los_first and sep[k] >= (TRAP_LOS_KM if los_km is None else los_km):
                 key = (0.5, -sep[k], rank, abs(_wrap(cand[k] - cur_off)))
-            elif sep_ok and los_first and in_sec[k]:
+            elif sep_ok and los_first:
                 key = (1.0, -d[k], rank, abs(_wrap(cand[k] - req_off)))
-            elif sep_ok and los_first and int(no_exit) == 2:     # 2026-11-27: a sector exit, but before a predicted LoS
-                key = (1.5, -d[k], rank, abs(_wrap(cand[k] - req_off)))
             elif ok_s[k]:
                 key = (2.0, -sep[k], rank, abs(_wrap(cand[k] - cur_off)))
             else:
@@ -866,25 +737,3 @@ def choose_trap_fb3(geo, goal_rel_deg, req_off, cur_off, dist_km, step_deg, spee
     if yield_slow and best_key[0] >= 2.0:
         best = (best[0], -1)
     return best[0], best[1], best_key[0]
-
-
-def speed_option(geo, goal_rel_deg, req_off, speed_ms, turn_rate_dps, dist_km, goal_km, intr, dv_ms):
-    """mask_speed (2026-11-23): the request is blocked; test the own speed -dv and +dv on the requested heading.
-    Returns the speed action (-1 / +1) whose path is statically free and keeps separation >= sep_km (the larger
-    separation first), or 0 if neither does."""
-    if intr is None:
-        return 0
-    if geo is None:
-        geo = ([], None)
-    dkm = min(float(dist_km), float(goal_km))
-    tgt = np.array([goal_rel_deg + req_off])
-    best, best_sep = 0, -np.inf
-    for spd, dv in ((-1, -float(dv_ms)), (1, float(dv_ms))):
-        v = max(speed_ms + dv, 50.0)
-        rate = turn_rate_dps * speed_ms / v
-        if free_path(geo, tgt, v, rate, dkm)[0] < dkm:
-            continue
-        sep = float(min_separation(tgt, v, rate, intr)[0])
-        if sep >= intr["sep_km"] and sep > best_sep:
-            best, best_sep = spd, sep
-    return best

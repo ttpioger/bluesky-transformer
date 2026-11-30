@@ -1,21 +1,17 @@
-"""Competition protocol for a trained model: the first 1000 episodes of seed 42 (repo root scripts/evaluate_competition.py).
+"""Competition protocol, multi agent: the first 1000 episodes of seed 42 (repo root scripts/evaluate_competition.py).
 
 Protocol of the official script: one environment, reset(seed=42) for episode 0, then reset() with no seed, so the
 scenario sequence continues from the same random stream. The scenario of episode i does not depend on the actions
-(multi agent; test: scripts.competition_eval --self-check --env ma). So a worker process gets the episodes [a, b): it does `a` resets
-with no flight to move the stream forward, then it flies its episodes. The result is the same as one process.
-Single agent: always one process (the same test failed there with 3 processes).
+(test: scripts.competition_eval --self-check). So a worker process gets the episodes [a, b): it does `a` resets with
+no flight to move the stream forward, then it flies its episodes. The result is the same as one process.
 
-Output: results/NAME_competition_KIND.json (mean, std, one row per flight) and a table
-metric | fly straight | seed N (our Transformer), printed and sent to W&B (key competition/summary).
-The fly-straight values depend only on KIND, the episode count and the seed. They are kept in
-results/competition_straight_KIND_N_seedS.json and read from there by later runs.
+Output: results/NAME_competition_ma.json (mean, std, one row per flight) and a table
+metric | fly straight | our model, printed and sent to W&B (key competition/summary).
+The fly-straight values depend only on the episode count and the seed. They are kept in
+results/competition_straight_ma_N_seedS.json and read from there by later runs.
 
-Test-time options (2026-11-19), no training, permitted by docs/competition/COMPETITION.md:
-  --action-frequency N --d-heading D --d-speed S   decision rate and action scale of the environment
-                                                   (same turn rate as trained: N 5, D 22.5, S 3.333);
-  --zone-margin-km M    the policy sees each restricted area grown by M km (the metrics use the real areas).
-The output name gets the tags _afN _dhD _dsS _zmM. Without options the jobs are the same as before.
+Shield flags (--heading-mask, --mask-*): see rl_tf/heading_mask.py. A flag that is not given takes the value saved
+in the model file.
 """
 from __future__ import annotations
 import argparse
@@ -24,41 +20,35 @@ import multiprocessing as mp
 import time
 from pathlib import Path
 import numpy as np
-from rl_tf.envs import FlightEnv, REWARD_DEFAULTS, METRIC_KEYS, START_KEYS, rollout_episode, v2_kwargs
+from rl_tf.envs import FlightEnv, REWARD_DEFAULTS, METRIC_KEYS, rollout_episode, v2_kwargs
 from rl_tf.lidar import Lidar, token_cfg
 from rl_tf.common import setup_torch, write_json, wandb_init, add_wandb_args, summary_table, SUMMARY_ROWS
 from rl_tf.heading_mask import add_mask_args, mask_overrides, mask_settings
 
-SEED, N_EPISODES, N_AGENTS_MA = 42, 1000, 10             # official values
+SEED, N_EPISODES, N_AGENTS = 42, 1000, 10                # official values
+MAX_STEPS = 400                                          # decisions per episode (3000 s limit at 10 s per decision)
 
 
 def _job(job):
     """Worker: the episodes [a, b) of the stream of `seed`, with the model (or the zero action if model is None)."""
     import contextlib
     import io
-    model, kind, a, b, seed, device = job[:6]
-    opts = (job[6] if len(job) > 6 else None) or {}           # test-time options (2026-11-19), {} = none
+    model, a, b, seed, device, mask = job
     setup_torch(0)
     rew, lidar, history, v2 = dict(REWARD_DEFAULTS), Lidar(), 1, None
     if model is None:
         fn = lambda raw, built: {k: np.zeros(2, dtype=np.float32) for k in raw}
     else:
-        policy, policy_fn, rew, lidar, history, c = _load_member(model, device)
-        fn = policy_fn
-        v2 = v2_kwargs({**c, **(opts.get("mask") or {})})    # action mapping of the training (2026-11-19); heading
-                                                             # mask: checkpoint values, flags override (2026-11-21)
-    env_kw = opts.get("env_kw") or {}
-    af = int(env_kw.get("action_frequency", 10))
-    max_steps = max(400, int(np.ceil(3100 / af)) + 1)          # 3000 s budget at af seconds per decision
+        policy, fn, rew, lidar, history, c = _load_member(model, device)
+        v2 = v2_kwargs({**c, **(mask or {})})                # action mapping of the training; shield flags override
     with contextlib.redirect_stdout(io.StringIO()):
-        env = FlightEnv("single" if kind == "sa" else "multi", N_AGENTS_MA, env_kw=env_kw,
-                        zone_margin_km=opts.get("zone_margin_km", 0.0), v2=v2, **rew)
-        env.extra_info = True                                # start geometry in the rows (2026-11-21), not scored
+        env = FlightEnv(N_AGENTS, v2=v2, **rew)
+        env.extra_info = True                                # start geometry in the rows, not scored
         for i in range(a):                                   # move the random stream to episode a, no flight
             env.env.reset(seed=seed if i == 0 else None)
         rows = []
         for i in range(a, b):
-            ep = rollout_episode(env, fn, seed if i == 0 else None, lidar, history, max_steps=max_steps)
+            ep = rollout_episode(env, fn, seed if i == 0 else None, lidar, history, max_steps=MAX_STEPS)
             rows += [{"episode_index": i, "aircraft": ac, **r} for ac, r in ep.items()]
         env.close()
     return rows
@@ -76,14 +66,12 @@ def _load_member(model, device):
     return policy, policy_fn_from(policy, device, deterministic=True), rew, lidar, c["history"], c
 
 
-def run(model, kind, episodes, seed, workers, device="cpu", opts=None):
+def run(model, episodes, seed, workers, device="cpu", mask=None):
     """All flights of the protocol, in episode order. One row per flight (per aircraft and episode).
-    opts: test-time options (env_kw, zone_margin_km, ensemble, ensemble_mode, switch_km); None = none."""
-    # Single agent: one process. The check with several processes failed there (2026-11-12, cause not found), and
-    # one process follows the official loop step by step.
-    w = 1 if kind == "sa" else max(1, min(workers, episodes))
+    mask: shield flags given on the command line ({} or None = the values of the model file)."""
+    w = max(1, min(workers, episodes))
     edges = np.linspace(0, episodes, w + 1).astype(int)
-    jobs = [(model, kind, int(edges[i]), int(edges[i + 1]), seed, device, opts) for i in range(w)]
+    jobs = [(model, int(edges[i]), int(edges[i + 1]), seed, device, mask) for i in range(w)]
     if w == 1:
         parts = [_job(jobs[0])]
     else:
@@ -93,7 +81,7 @@ def run(model, kind, episodes, seed, workers, device="cpu", opts=None):
 
 
 def stats(rows):
-    keys = METRIC_KEYS + [k for k in START_KEYS if rows and all(k in r for r in rows)] + ["ep_return"]
+    keys = METRIC_KEYS + ["ep_return"]
     return ({k: float(np.mean([r[k] for r in rows])) for k in keys}, {k: float(np.std([r[k] for r in rows])) for k in keys})
 
 
@@ -109,32 +97,25 @@ def mask_stats(rows):
             "fallbacks_per_flight": float(np.mean([r["mask_fallbacks"] for r in rows]))}
 
 
-def self_check(kind, episodes, workers):
+def self_check(episodes, workers):
     """The fly-straight metrics of this script (several workers) against the official loop (one process)."""
     import contextlib
     import io
-    ours = run(None, kind, episodes, SEED, workers)
+    ours = run(None, episodes, SEED, workers)
     with contextlib.redirect_stdout(io.StringIO()):
-        env = FlightEnv("single" if kind == "sa" else "multi", N_AGENTS_MA).env      # the bare competition environment
+        env = FlightEnv(N_AGENTS).env                        # the bare competition environment
         ref = []
         for ep in range(episodes):
-            if kind == "sa":
-                env.reset(seed=SEED if ep == 0 else None)
-                te = tr = False
-                while not (te or tr):
-                    _, _, te, tr, info = env.step(np.zeros(2, dtype=np.float32))
-                ref.append((ep, "own", info))
-            else:
-                obs, _ = env.reset(seed=SEED if ep == 0 else None)
-                while env.agents:
-                    obs, _, te, tr, infos = env.step({a: np.zeros(2, dtype=np.float32) for a in env.agents})
-                    ref += [(ep, a, infos[a]) for a in infos if te[a] or tr[a]]
+            obs, _ = env.reset(seed=SEED if ep == 0 else None)
+            while env.agents:
+                obs, _, te, tr, infos = env.step({a: np.zeros(2, dtype=np.float32) for a in env.agents})
+                ref += [(ep, a, infos[a]) for a in infos if te[a] or tr[a]]
         env.close()
     # compare flight by flight (episode, aircraft): aircraft that end at the same step can be listed in another order
     a = {(r["episode_index"], r["aircraft"]): [float(r[k]) for k in METRIC_KEYS] for r in ours}
     b = {(ep, ac): [float(info[k]) for k in METRIC_KEYS] for ep, ac, info in ref}
     same = len(ours) == len(ref) and a == b
-    print(f"self-check {kind}, {episodes} episodes, {workers} workers: {len(ours)} flights against {len(ref)} official flights; "
+    print(f"self-check, {episodes} episodes, {workers} workers: {len(ours)} flights against {len(ref)} official flights; "
           f"all 8 metrics of all flights equal: {same}")
     return same
 
@@ -142,111 +123,62 @@ def self_check(kind, episodes, workers):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", default=None)
-    p.add_argument("--env", choices=["sa", "ma"], default=None, help="Default: the setting of the model.")
+    p.add_argument("--env", choices=["ma"], default="ma", help="This branch holds the multi-agent evaluation only.")
     p.add_argument("--episodes", type=int, default=N_EPISODES, help=f"Official: {N_EPISODES}.")
     p.add_argument("--seed", type=int, default=SEED, help=f"Official: {SEED}.")
     p.add_argument("--workers", type=int, default=6, help="Processes. Each one uses one thread.")
     p.add_argument("--device", default="cpu")
-    p.add_argument("--name", default=None, help="Default: model file name (the figures go to the W&B run of the model).")
+    p.add_argument("--name", default=None, help="Name of the result file. Default: the model file name.")
     p.add_argument("--out-dir", default=".")
     p.add_argument("--self-check", action="store_true", help="Compare fly straight with the official loop, then stop.")
-    # test-time options (2026-11-19), no training; all permitted by docs/competition/COMPETITION.md
-    p.add_argument("--action-frequency", type=int, default=None,
-                   help="Seconds of simulation per decision (environment default 10).")
-    p.add_argument("--d-heading", type=float, default=None, help="Degrees of turn per unit of action (default 45).")
-    p.add_argument("--d-speed", type=float, default=None, help="Knots of speed change per unit of action (default 20/3).")
-    p.add_argument("--zone-margin-km", type=float, default=0.0,
-                   help="The policy sees each restricted area grown by this margin (km). Scored metrics: real areas.")
-    add_mask_args(p, from_checkpoint=True)               # heading mask (2026-11-21)
+    add_mask_args(p, from_checkpoint=True)
     add_wandb_args(p)
     args = p.parse_args(argv)
     if args.self_check:
-        ok = self_check(args.env or "ma", args.episodes, args.workers)
-        raise SystemExit(0 if ok else 1)
+        raise SystemExit(0 if self_check(args.episodes, args.workers) else 1)
     if args.model is None:
         p.error("give --model (or --self-check)")
-    env_kw = {k: v for k, v in [("action_frequency", args.action_frequency), ("d_heading", args.d_heading),
-                                ("d_speed", args.d_speed)] if v is not None}
-    mo = mask_overrides(args)
-    opts = {"env_kw": env_kw, "zone_margin_km": args.zone_margin_km, "mask": mo}
-    tags = "".join(t for t in [
-        f"_af{args.action_frequency}" if args.action_frequency is not None else "",
-        f"_dh{args.d_heading:g}" if args.d_heading is not None else "",
-        f"_ds{args.d_speed:g}" if args.d_speed is not None else "",
-        f"_zm{args.zone_margin_km:g}" if args.zone_margin_km > 0 else "",
-        f"_mask{mo['heading_mask']}" if "heading_mask" in mo else "",
-        f"_md{mo['mask_dist_km']:g}" if "mask_dist_km" in mo else "",
-        f"_ms{mo['mask_step_deg']:g}" if "mask_step_deg" in mo else "",
-        f"_mm{mo['mask_margin_km']:g}" if "mask_margin_km" in mo else "",
-        f"_msec{mo['mask_sector']}" if "mask_sector" in mo else "",
-        f"_m{mo['mask_mode']}" if "mask_mode" in mo else "",
-        f"_mi{mo['mask_intruders']}" if "mask_intruders" in mo else "",
-        f"_min{mo['mask_intr_nm']:g}" if "mask_intr_nm" in mo else "",
-        f"_mih{mo['mask_intr_horizon_s']:g}" if "mask_intr_horizon_s" in mo else "",
-        f"_mr{mo['mask_route']}" if "mask_route" in mo else "",
-        f"_mrk{mo['mask_route_km']:g}" if "mask_route_km" in mo else "",
-        f"_fb{mo['mask_fb2']}" if "mask_fb2" in mo else "",
-        f"_fbv{mo['mask_fb2_dv_ms']:g}" if "mask_fb2_dv_ms" in mo else ""])
-    if not (tags or mo):                                 # fix 2026-11-30: a flag with no name tag (most mask flags)
-        opts = None                                      # was dropped when it was the only option
-    # opts None = no option: the same jobs as before 2026-11-19
+    mask = mask_overrides(args)
     import torch
     c = torch.load(args.model, map_location="cpu", weights_only=False)
-    kind = args.env or ("sa" if c["args"]["setting"] == "single" else "ma")
-    name, out = args.name or Path(args.model).stem + tags, Path(args.out_dir)
+    name, out = args.name or Path(args.model).stem, Path(args.out_dir)
     official = args.episodes == N_EPISODES and args.seed == SEED
     if not official:
         print(f"NOTE: {args.episodes} episodes of seed {args.seed}; the official protocol is {N_EPISODES} episodes of seed {SEED}.")
 
     t0 = time.time()
-    cache = out / "results" / f"competition_straight_{kind}_{args.episodes}_seed{args.seed}.json"
-    straight = json.loads(cache.read_text()) if cache.exists() else None
-    if straight is not None and kind == "sa" and not all(k in straight["mean"] for k in START_KEYS):
-        straight = None                                # cache from before START_KEYS (2026-11-13): compute again
-    if straight is not None:
+    cache = out / "results" / f"competition_straight_ma_{args.episodes}_seed{args.seed}.json"
+    if cache.exists():
+        straight = json.loads(cache.read_text())
         print(f"Read {cache}")
     else:
-        s_rows = run(None, kind, args.episodes, args.seed, args.workers)
+        s_rows = run(None, args.episodes, args.seed, args.workers)
         s_mean, s_std = stats(s_rows)
-        straight = {"policy": "fly straight (zero action)", "kind": kind, "episodes": args.episodes, "seed": args.seed,
+        straight = {"policy": "fly straight (zero action)", "kind": "ma", "episodes": args.episodes, "seed": args.seed,
                     "n_flights": len(s_rows), "mean": s_mean, "std": s_std,
                     "note": "ep_return uses the default reward weights of this folder"}
-        if all("start_intrusions" in r for r in s_rows):
-            straight["n_flights_start_in_intrusion"] = sum(r["start_intrusions"] > 0 for r in s_rows)
         write_json(cache, straight)
-    rows = run(args.model, kind, args.episodes, args.seed, args.workers, args.device, opts)
+    rows = run(args.model, args.episodes, args.seed, args.workers, args.device, mask)
     mean, std = stats(rows)
     wall = time.time() - t0
-    unit = "episodes" if kind == "sa" else "agent episodes"
-    print(f"\n{name}: competition protocol {kind}, {args.episodes} episodes of seed {args.seed}, {len(rows)} {unit}, "
+    print(f"\n{name}: competition protocol ma, {args.episodes} episodes of seed {args.seed}, {len(rows)} agent episodes, "
           f"{'OFFICIAL count' if official else 'NOT the official count'}, {wall:.0f} s")
     wb = wandb_init(args.wandb, args.wandb_project, name)
     cols, table = summary_table(straight["mean"], mean, c["args"].get("seed", "?"), wb, key="competition/summary")
     print("std over the flights: " + ", ".join(f"{label} {std[k]:.2f}" for k, label in SUMMARY_ROWS if k in std))
-    start = {}
-    if all("start_intrusions" in r for r in rows):     # single agent: flights that start in intrusion
-        clean = [r for r in rows if r["start_intrusions"] == 0]
-        start = {"n_flights_start_in_intrusion": len(rows) - len(clean),
-                 "mean_flights_without_start_intrusion": stats(clean)[0] if clean else {},
-                 "note": "start_intrusions and *_no_start are not official metrics: they leave out intrusions with "
-                         "aircraft that are within 5 NM at the reset sample, until that aircraft goes out of 5 NM"}
-        print(f"flights that start in intrusion: {start['n_flights_start_in_intrusion']} of {len(rows)}")
-    if opts:
-        print(f"test-time options: {opts}")
-    hm = mask_settings(v2_kwargs({**c["args"], **mo}))
+    hm = mask_settings(v2_kwargs({**c["args"], **mask}))
     ms = mask_stats(rows)
     if ms:
         print(f"heading mask {hm}: projected {ms['projected']} of {ms['decisions']} decisions "
               f"({100 * ms['projected_share']:.1f} %), mean projection {ms['mean_projection_deg']:.1f} deg, "
               f"all-blocked fallbacks {ms['fallbacks']}")
-    write_json(out / "results" / f"{name}_competition_{kind}.json", {
-        "status": "EXPLORATORY", "name": name, "model": args.model, "kind": kind, "episodes": args.episodes,
+    write_json(out / "results" / f"{name}_competition_ma.json", {
+        "status": "EXPLORATORY", "name": name, "model": args.model, "kind": "ma", "episodes": args.episodes,
         "seed": args.seed, "official_protocol": official, "n_flights": len(rows), "n_params": c["n_params"],
         "deterministic": True, "mean": mean, "std": std, "std_note": "population std over the flights (one model seed)",
-        "fly_straight": {k: straight[k] for k in ["mean", "std", "n_flights", "n_flights_start_in_intrusion"]
-                         if k in straight}, "table": {"columns": cols, "rows": table},
-        "start_intrusion": start, "wall_seconds": wall, "test_time": opts,
-        "heading_mask": hm, "mask_stats": ms, "rows": rows})
+        "fly_straight": {k: straight[k] for k in ["mean", "std", "n_flights"] if k in straight},
+        "table": {"columns": cols, "rows": table}, "wall_seconds": wall, "heading_mask": hm, "mask_stats": ms,
+        "rows": rows})
     if wb is not None:
         wb.summary.update({f"competition/{k}_{s}": v for s, d in [("mean", mean), ("std", std)] for k, v in d.items()})
         wb.summary.update({"competition/episodes": args.episodes, "competition/seed": args.seed})

@@ -3,6 +3,7 @@
 The harness calls load_policy(kind, model_path) -> act(obs), then make_env(kind) and runs its own fixed loop:
   sa: obs, info = env.reset(seed=...); obs, _, te, tr, info = env.step(act(obs)) until te or tr; record = info
   ma: obs, infos = env.reset(seed=...); actions = {a: act(obs[a]) for a in env.agents}; env.step(actions) ...
+This branch holds the multi-agent final only (kind "ma"); the single-agent adapter is in branch final-sa.
 SubmissionEnv wraps the base competition environment with FlightEnv: the lidar geometry, the observation
 history (ObsBuilder), the action mapping of the training (action_map "goal") and the heading mask (settings from
 the checkpoint; environment variable BLUESKY_TF_HEADING_MASK=0|1 overrides heading_mask). The infos are those of
@@ -15,7 +16,6 @@ from __future__ import annotations
 import contextlib
 import io
 import os
-import numpy as np
 import torch
 from .envs import FlightEnv, ObsBuilder, REWARD_DEFAULTS, v2_kwargs
 from .lidar import Lidar, token_cfg
@@ -49,11 +49,12 @@ class SubmissionEnv:
     """The base competition environment with the model inputs, the action mapping and the heading mask."""
 
     def __init__(self, kind, member, n_agents=10):
-        self.kind = kind
+        if kind != "ma":
+            raise ValueError("branch final-ma: multi agent only (kind 'ma'); see branch final-sa for 'sa'")
         _, self.fn, rew, self.lidar, self.history, v2 = member
         torch.set_num_threads(1)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.fe = FlightEnv("single" if kind == "sa" else "multi", n_agents, v2=v2, **rew)
+            self.fe = FlightEnv(n_agents, v2=v2, **rew)
         self.builders = {}
 
     @property
@@ -74,18 +75,15 @@ class SubmissionEnv:
         for a in obs:
             self.builders[a].reset(obs[a])
         obs = self._with_input(obs, list(obs))
-        return (obs["own"], {}) if self.kind == "sa" else (obs, {a: {} for a in obs})
+        return obs, {a: {} for a in obs}
 
     def step(self, action):
-        acts = {"own": np.asarray(action, dtype=np.float32)} if self.kind == "sa" else dict(action)
+        acts = dict(action)
         obs, rew, te, tr, infos = self.fe.step(acts)
         done = self.fe.last_exec or acts                   # heading mask on: the executed actions
         for a in obs:
             self.builders[a].push(obs[a], done[a])
-        obs = self._with_input(obs, list(obs))
-        if self.kind == "sa":
-            return obs["own"], rew["own"], te["own"], tr["own"], infos["own"]
-        return obs, rew, te, tr, infos
+        return self._with_input(obs, list(obs)), rew, te, tr, infos
 
     def close(self):
         self.fe.close()
