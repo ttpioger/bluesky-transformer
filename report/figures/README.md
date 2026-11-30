@@ -12,7 +12,7 @@ These are single scenarios for illustration. The scored numbers are in `THREE_SE
 | `shield_ma_seed2` | same, MA, 10 aircraft | 9/10, 10/10, 10/10 |
 | `shield_ma_seed9` | same | 9/10 (area 1), 10/10, 10/10 |
 | `shield_ma_seed12` | same | 8/10 (area 6), 10/10, 9/10 (area 1) |
-| `train_sa_seed{5,8,18}` | policy after each training stage, no shield: stage 1 `soft_c2`, stage 2 `c2L` 24 M steps, stage 3 `lrd_avg5`, final `route_ft` | seed 18: stages 1 and 2 enter an area (0/1 clean), stage 3 and final 1/1 |
+| `train_sa_seed{5,8,18}` | policy after each training stage, no shield: stage 1 `soft_c2`, stage 2 `c2L` 24 M steps, stage 3 `lrd_avg5`, final `route_ft` | seed 5: stage 1 has an intrusion (0/1), later stages 1/1; seed 18: stages 1 and 2 enter an area (0/1), stage 3 and final 1/1; seed 8: all 1/1 |
 
 `*_final.png` = full tracks at the end (for the report). `videos/*.gif` = animation.
 Arrows: light grey = heading the policy asked for; green = executed, no change; orange = the shield moved it;
