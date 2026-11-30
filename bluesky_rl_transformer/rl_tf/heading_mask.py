@@ -17,30 +17,31 @@ from __future__ import annotations
 import numpy as np
 from .lidar import ray_segments, polygon_edges, points_in_polygon, inflate_polygon
 
-MASK_KEYS = ["heading_mask", "mask_shadow", "mask_free_n", "mask_trap_share", "mask_route_off_penalty", "mask_trap_rules", "mask_trap_prio", "mask_trap_los_nm", "mask_dist_km", "mask_step_deg", "mask_margin_km", "mask_sector", "mask_mode",
-             "mask_intruders", "mask_intr_nm", "mask_intr_horizon_s", "mask_route", "mask_route_km",
-             "mask_proj_penalty", "mask_fallback_penalty", "mask_fb2", "mask_fb2_dv_ms", "mask_route_cooldown",
-             "mask_speed", "mask_route_escalate", "mask_route_progress",
-             "mask_route_near", "mask_route_look_km",
-             "mask_explore", "mask_critic", "mask_critic_log",
-             "mask_route_obs", "mask_speed_floor", "mask_starboard", "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req", "reward_goal",
-             "mask_hold", "mask_area_goal", "mask_order", "mask_route_sector_km", "mask_tight", "mask_route_gap_km", "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km", "mask_wm", "mask_oneway_hold", "mask_goal_slow", "mask_oneway_wait", "mask_cross_share", "mask_sector_margin_km", "mask_cross_persist", "mask_oneway_slow", "mask_oneway_swap", "mask_oneway_orbit", "mask_route_fast",
-             "mask_orbit_break", "mask_orbit_hold", "mask_cluster_yield", "mask_trap_hold",
-             "mask_orbit_sticky", "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_jepa_tie", "mask_jepa_prog", "mask_route_levels", "mask_route_hyst", "mask_trap_noexit", "mask_sector_back", "mask_rescue",
-             "mask_near_floor_nm"]
-MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_free_n=0, mask_trap_share=-1.0, mask_route_off_penalty=0.0, mask_trap_rules=0, mask_trap_prio=0, mask_trap_los_nm=5.0, mask_dist_km=9.6, mask_step_deg=10.0, mask_margin_km=0.0, mask_sector=1,
-                     mask_mode="ray", mask_intruders=0, mask_intr_nm=5.5, mask_intr_horizon_s=120.0,
-                     mask_route=0, mask_route_km=5.0, mask_proj_penalty=0.0, mask_fallback_penalty=0.0,
-                     mask_fb2=0, mask_fb2_dv_ms=10.0, mask_route_cooldown=0, mask_speed=0,
-                     mask_route_escalate=0, mask_route_progress=0,
-                     mask_route_near=0, mask_route_look_km=0.0,
-                     mask_explore=0.0, mask_critic="", mask_critic_log=0,
-                     mask_route_obs=0, mask_speed_floor=-1.0, mask_starboard=0.0, mask_intent=0, mask_near_nm=0.0, mask_pref_nm=0.0, mask_pref_req=0, reward_goal="obs",
-                     mask_hold=0, mask_area_goal=0, mask_order=0, mask_route_sector_km=0.0, mask_tight=0, mask_route_gap_km=0.0, mask_route_budget=0.0, mask_route_guard=1, mask_deadend_km=0.0, mask_route_oneway_km=0.0, mask_wm="", mask_oneway_hold=0, mask_goal_slow=0, mask_oneway_wait=0, mask_cross_share=0.9, mask_sector_margin_km=0.0, mask_cross_persist=0, mask_oneway_slow=0, mask_oneway_swap=0, mask_oneway_orbit=0, mask_route_fast=0.0,
-                     mask_orbit_break=0, mask_orbit_hold=12, mask_cluster_yield=0.0, mask_trap_hold=0.0,
-                     mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0, mask_orbit_clear_km=0.0, mask_jepa_tie=0.0,
-                     mask_jepa_prog=0.0, mask_route_levels=4, mask_route_hyst=0.0, mask_trap_noexit=0,
-                     mask_sector_back=0, mask_near_floor_nm=0.0, mask_rescue=0.0)
+MASK_KEYS = ["heading_mask", "mask_shadow", "mask_trap_rules", "mask_trap_los_nm", "mask_dist_km", "mask_step_deg",
+    "mask_margin_km", "mask_sector", "mask_mode", "mask_intruders", "mask_intr_nm", "mask_intr_horizon_s",
+    "mask_route", "mask_route_km", "mask_fb2", "mask_fb2_dv_ms", "mask_route_cooldown", "mask_speed",
+    "mask_route_escalate", "mask_route_progress", "mask_route_near", "mask_route_look_km", "mask_route_obs",
+    "mask_speed_floor", "mask_starboard", "mask_intent", "mask_near_nm", "mask_pref_nm", "mask_pref_req",
+    "reward_goal", "mask_hold", "mask_area_goal", "mask_order", "mask_route_sector_km", "mask_tight",
+    "mask_route_gap_km", "mask_route_budget", "mask_route_guard", "mask_deadend_km", "mask_route_oneway_km",
+    "mask_oneway_hold", "mask_goal_slow", "mask_oneway_wait", "mask_cross_share", "mask_sector_margin_km",
+    "mask_cross_persist", "mask_oneway_slow", "mask_oneway_swap", "mask_oneway_orbit", "mask_route_fast",
+    "mask_orbit_break", "mask_orbit_hold", "mask_cluster_yield", "mask_trap_hold", "mask_orbit_sticky",
+    "mask_orbit_guard", "mask_orbit_deadline", "mask_orbit_clear_km", "mask_route_levels", "mask_route_hyst",
+    "mask_trap_noexit", "mask_sector_back", "mask_rescue", "mask_near_floor_nm"]
+MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_trap_rules=0, mask_trap_los_nm=5.0, mask_dist_km=9.6,
+    mask_step_deg=10.0, mask_margin_km=0.0, mask_sector=1, mask_mode="ray", mask_intruders=0, mask_intr_nm=5.5,
+    mask_intr_horizon_s=120.0, mask_route=0, mask_route_km=5.0, mask_fb2=0, mask_fb2_dv_ms=10.0,
+    mask_route_cooldown=0, mask_speed=0, mask_route_escalate=0, mask_route_progress=0, mask_route_near=0,
+    mask_route_look_km=0.0, mask_route_obs=0, mask_speed_floor=-1.0, mask_starboard=0.0, mask_intent=0,
+    mask_near_nm=0.0, mask_pref_nm=0.0, mask_pref_req=0, reward_goal="obs", mask_hold=0, mask_area_goal=0,
+    mask_order=0, mask_route_sector_km=0.0, mask_tight=0, mask_route_gap_km=0.0, mask_route_budget=0.0,
+    mask_route_guard=1, mask_deadend_km=0.0, mask_route_oneway_km=0.0, mask_oneway_hold=0, mask_goal_slow=0,
+    mask_oneway_wait=0, mask_cross_share=0.9, mask_sector_margin_km=0.0, mask_cross_persist=0, mask_oneway_slow=0,
+    mask_oneway_swap=0, mask_oneway_orbit=0, mask_route_fast=0.0, mask_orbit_break=0, mask_orbit_hold=12,
+    mask_cluster_yield=0.0, mask_trap_hold=0.0, mask_orbit_sticky=0, mask_orbit_guard=0, mask_orbit_deadline=0.0,
+    mask_orbit_clear_km=0.0, mask_route_levels=4, mask_route_hyst=0.0, mask_trap_noexit=0, mask_sector_back=0,
+    mask_rescue=0.0, mask_near_floor_nm=0.0)
 # Hail Mary (2026-11-25, MA diagnosis on 13 / 17 with claude_tools/hm_diag.py):
 # mask_hold: commitment. Diagnosis: in 76 of 77 losses of separation both aircraft saw the conflict 70-130 s before,
 #   but the policy request changed side at each decision and the mask moved the heading by the least angle each time,
@@ -158,7 +159,6 @@ MASK_DEFAULTS = dict(heading_mask=0, mask_shadow=0, mask_free_n=0, mask_trap_sha
 #   JEPA_TIE_MAX_DEG of the reference bearing (the aircraft still makes progress), the shield takes the one with the
 #   lowest score if the score of the policy request is higher by more than T; else the request stays. Score = risk +
 #   mask_jepa_prog x (1 - cos(offset)) (progress term). The rules then act on that request as before (veto unchanged).
-JEPA_TIE_MAX_DEG = 60.0
 # Route planner options of 2026-11-26. Diagnosis (planner trace of the goal misses on 13 / 17, jepa_route_dbg.py): the
 #   planner returns the first plan of its margin list. With the margin 1.25 km (last option of mask_route_budget) a
 #   passage of about 2 km between an area tip and the sector edge is closed, and the way around was 485 km against
@@ -330,10 +330,6 @@ def add_mask_args(p, from_checkpoint=False):
     p.add_argument("--heading-mask", type=int, choices=[0, 1], default=d("heading_mask"),
                    help="1: heading mask for restricted areas and the sector edge (action_map goal; rl_tf/heading_mask.py)."
                         + src)
-    p.add_argument("--mask-free-n", type=int, default=d("mask_free_n"),
-                   help="Training (2026-11-25), arc mode: > 0 = at each decision, test this count of headings between "
-                        "-G and +G around the goal direction with the block-distance and separation tests of the "
-                        "shield and give the free share to the trainer (trap target of rl_tf/aux_wm.py). 0 = off." + src)
     p.add_argument("--mask-trap-rules", type=int, default=d("mask_trap_rules"),
                    help="MA trap rules (2026-11-25, with --mask-fb2 1), sum of: 1 = priority in a shared trap (two "
                         "aircraft in trap fallback within TRAP_PAIR_KM: the one with the lower aircraft index keeps "
@@ -346,20 +342,6 @@ def add_mask_args(p, from_checkpoint=False):
                    help="--mask-trap-rules 2: a statically free heading with a predicted distance of at least this "
                         "value ranks before an area entry (default 5 NM = only a predicted loss of separation makes "
                         "the shield enter an area; lower = the predicted distance must be smaller still)." + src)
-    p.add_argument("--mask-trap-prio", type=int, choices=[0, 1], default=d("mask_trap_prio"),
-                   help="Priority in a shared trap (--mask-trap-rules 1): 0 = the lower aircraft index; 1 = the lower "
-                        "predicted free-heading share (score from the trap predictor, set by scripts.competition_eval "
-                        "--trap-prio 1; free share of the last decision + predicted change; needs --mask-free-n > 0 for "
-                        "the first part). The aircraft that can maneuver least keeps its heading." + src)
-    p.add_argument("--mask-trap-share", type=float, default=d("mask_trap_share"),
-                   help="Training (2026-11-25): the flight metric trap_events counts the decisions where the shield used "
-                        "its trap fallback (no free heading) or, if >= 0 and --mask-free-n > 0, where the free-heading "
-                        "share is <= this value. Use it as a constraint: --lagrangian ...,trap_events:LIMIT. -1 = "
-                        "fallback only." + src)
-    p.add_argument("--mask-route-off-penalty", type=float, default=d("mask_route_off_penalty"),
-                   help="Training (2026-11-25), <= 0: reward per second while the route is off, times (1 - progress); "
-                        "progress = fall of the real goal distance / (0.15 km/s x time), limited to 0..1. Targets the "
-                        "flights that end at the time limit. 0 = off." + src)
     p.add_argument("--mask-shadow", type=int, choices=[0, 1], default=d("mask_shadow"),
                    help="Training (2026-11-25), with --heading-mask 1: 1 = shadow shield. The shield computes its "
                         "decision, its statistics and its costs (--mask-proj-penalty, --mask-fallback-penalty), but "
@@ -386,12 +368,6 @@ def add_mask_args(p, from_checkpoint=False):
                         "area-free path (rl_tf/route.py; action_map goal)." + src)
     p.add_argument("--mask-route-km", type=float, default=d("mask_route_km"),
                    help=f"Margin of the route around each area (default {MASK_DEFAULTS['mask_route_km']:g} km)." + src)
-    p.add_argument("--mask-proj-penalty", type=float, default=d("mask_proj_penalty"),
-                   help="<= 0 (training, shield distillation): reward per mask correction, times the corrected angle / "
-                        "goal_offset_deg. 0 = off." + src)
-    p.add_argument("--mask-fallback-penalty", type=float, default=d("mask_fallback_penalty"),
-                   help="<= 0 (training): reward per decision where the mask finds no free heading (trapped). 0 = off."
-                        + src)
     p.add_argument("--mask-fb2", type=int, choices=[0, 1], default=d("mask_fb2"),
                    help="Arc mode: 1 = trap fallback over the full circle with a speed change (test time)." + src)
     p.add_argument("--mask-fb2-dv-ms", type=float, default=d("mask_fb2_dv_ms"),
@@ -464,11 +440,6 @@ def add_mask_args(p, from_checkpoint=False):
                    help="2026-11-26 (MA port of the SA option): 1 = while the own aircraft is outside the sector, the "
                         "request of the policy is replaced by the goal (or route) direction; the mask then acts on "
                         "this request." + src)
-    p.add_argument("--mask-jepa-tie", type=float, default=d("mask_jepa_tie"),
-                   help="JEPA tie-breaker: least score gap that moves the request to the allowed heading with the "
-                        "lowest predicted risk (0 = off; needs scripts.competition_eval --jepa-tie)." + src)
-    p.add_argument("--mask-jepa-prog", type=float, default=d("mask_jepa_prog"),
-                   help="JEPA tie-breaker: weight of the progress term (1 - cos(offset)) in the score." + src)
     p.add_argument("--mask-cluster-yield", type=float, default=d("mask_cluster_yield"),
                    help="MA: speed action -1 when 2 or more other aircraft are within 20 km, this aircraft does not "
                         "have the lowest index among them and its free-heading share is below this value (0 = off)."
@@ -492,8 +463,6 @@ def add_mask_args(p, from_checkpoint=False):
                    help="Dead-end test: free path of this length or a free turning circle (0 = off; at most 28)." + src)
     p.add_argument("--mask-route-oneway-km", type=float, default=d("mask_route_oneway_km"),
                    help="MA one-way rule for passages narrower than this (km); 0 = off." + src)
-    p.add_argument("--mask-wm", type=str, default=d("mask_wm"),
-                   help="MA: file of the learned traffic predictor (rl_tf/wm_pred.py) for the shield." + src)
     p.add_argument("--mask-tight", type=int, choices=[0, 1, 2], default=d("mask_tight"),
                    help="Trap: try headings that keep a free turning circle (weaker static test) before the fallback." + src)
     p.add_argument("--mask-order", type=int, choices=[0, 1], default=d("mask_order"),
@@ -507,12 +476,6 @@ def add_mask_args(p, from_checkpoint=False):
     p.add_argument("--mask-route-obs", type=int, choices=[0, 1, 2], default=d("mask_route_obs"),
                    help="1 = the policy sees the route point as its goal while the route is active; 2 = same direction, at the "
                         "remaining path length." + src)
-    p.add_argument("--mask-critic", type=str, default=d("mask_critic"),
-                   help="Learned safety critic file: ranks the allowed headings when the request is blocked." + src)
-    p.add_argument("--mask-explore", type=float, default=d("mask_explore"),
-                   help="Data collection: probability of a random allowed heading when the request is blocked." + src)
-    p.add_argument("--mask-critic-log", type=int, choices=[0, 1], default=d("mask_critic_log"),
-                   help="Data collection: log critic features of the executed headings." + src)
     p.add_argument("--mask-route-near", type=int, choices=[0, 1], default=d("mask_route_near"),
                    help="1 = plan the route also when the start or goal is near an area (real areas for those edges)." + src)
     p.add_argument("--mask-route-look-km", type=float, default=d("mask_route_look_km"),
@@ -925,19 +888,3 @@ def speed_option(geo, goal_rel_deg, req_off, speed_ms, turn_rate_dps, dist_km, g
         if sep >= intr["sep_km"] and sep > best_sep:
             best, best_sep = spd, sep
     return best
-
-
-def free_share_arc(geo, goal_rel_deg, goal_offset_deg, dist_km, speed_ms, turn_rate_dps, goal_km=np.inf, intr=None, n=9):
-    """Share of n test headings in [-G, G] around the goal direction that are free for the shield (2026-11-25, trap
-    target of rl_tf/aux_wm.py): free path over the block distance (as the request test of choose_offset_arc) and, with
-    intr, separation >= intr["sep_km"]. No dead-end test and no preference margin. 0 = trap: no test heading is free."""
-    if geo is None and intr is None:
-        return 1.0
-    if geo is None:                                    # inside an area: only the intruder part
-        geo = ([], None)
-    dist_km = min(float(dist_km), float(goal_km))
-    cand = np.linspace(-float(goal_offset_deg), float(goal_offset_deg), int(n))
-    ok = np.asarray(free_path(geo, goal_rel_deg + cand, speed_ms, turn_rate_dps, dist_km)) >= dist_km
-    if intr is not None and ok.any():
-        ok = ok & (np.asarray(min_separation(goal_rel_deg + cand, speed_ms, turn_rate_dps, intr)) >= intr["sep_km"])
-    return float(ok.mean())

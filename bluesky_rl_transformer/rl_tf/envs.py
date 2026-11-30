@@ -7,9 +7,8 @@ BlueSky allows one environment per process, so the pool has one process per envi
 from __future__ import annotations
 import os
 from collections import deque
-import multiprocessing as mp
 import numpy as np
-from .lidar import (Lidar, own_state, state_dim, extra_dim, N_CHANNELS, ACT_FEATURES, DIST_NORM_KM, GEOM_KEY, NM2KM,
+from .lidar import (own_state, state_dim, extra_dim, N_CHANNELS, ACT_FEATURES, GEOM_KEY, NM2KM,
                     to_own_frame, inflate_polygon, zone_distance)
 from .heading_mask import MASK_DEFAULTS, mask_geometry, choose_offset, mask_polys, choose_offset_arc, choose_trap_fb2, \
     speed_option, offset_check, choose_tight
@@ -17,9 +16,7 @@ from . import heading_mask as _hm
 from .lidar import points_in_polygon, DEG2KM
 from .route import route_plan
 from . import route as _route
-from .route import route_point
 ROUTE_WINDOW = 60            # decisions (10 s each) of the route progress guard (30 switched off 25 % of the flights)
-ROUTE_OFF_SPEED_KMS = 0.15   # mask_route_off_penalty: closing speed to the goal that counts as full progress
 ROUTE_MIN_PROGRESS_NM = 3.0  # least fall of the goal distance over that window, else the route goes off
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")   # no window for rgb_array rendering
@@ -30,7 +27,7 @@ METRIC_KEYS = ["waypoint_reached", "flight_time", "intrusion_events", "intrusion
 # Single agent only (2026-11-13), NOT official metrics: the official metrics count an intrusion at reset when another
 # aircraft is already within 5 NM. These keys leave such start intrusions out (see track_start_intrusions).
 START_KEYS = ["start_intrusions", "intrusion_events_no_start", "intrusion_time_no_start"]
-ROW_SKIP = ("total_reward", "mask_angle_sum_deg", "cat_end")   # info numbers that metrics_row does not copy
+ROW_SKIP = ("total_reward", "mask_angle_sum_deg")   # info numbers that metrics_row does not copy
 
 
 def hdg_command_fix(hdg, turn, d_heading):
@@ -88,45 +85,6 @@ REWARD_DEFAULTS = dict(drift_penalty=-0.01, time_penalty=-5.0, intrusion_penalty
                        goal_distance_penalty=-0.05, heading_penalty=0.0,
                        intrusion_event_penalty=0.0)
 
-# Reward presets (--reward-preset). "friend": the reward that a friend of the user uses (user, 2026-11-11):
-# r_t = -sum over the simulated seconds k of the step (100 x1_k + 10 x2_k + 10 x3_k + 1 (1 - cos psi_t) + 0.1),
-# x1 = aircraft within 5 NM, x2 = in a restricted area, x3 = outside the sector, psi = angle between the
-# heading and the bearing to the waypoint at the end of the step. All other terms are 0.
-REWARD_PRESETS = {
-    "friend": dict(drift_penalty=0.0, time_penalty=-0.1, intrusion_penalty=-100.0, restricted_penalty=-10.0,
-                   sector_exit_penalty=-10.0, zone_entry_penalty=0.0, sector_exit_event_penalty=0.0,
-                   turn_change_penalty=0.0, goal_distance_penalty=0.0, heading_penalty=-1.0,
-                   intrusion_event_penalty=0.0),
-    # "los" (user, 2026-11-11): loss of separation (LoS = another aircraft within 5 NM) -0.5 per second and
-    # -3 per event, no-fly zone -0.3 per second and -2 per entry, outside the sector -0.2 per second,
-    # time -0.015 per second. The user gave no other term, so all other terms are 0.
-    "los": dict(drift_penalty=0.0, time_penalty=-0.015, intrusion_penalty=-0.5, restricted_penalty=-0.3,
-                sector_exit_penalty=-0.2, zone_entry_penalty=-2.0, sector_exit_event_penalty=0.0,
-                turn_change_penalty=0.0, goal_distance_penalty=0.0, heading_penalty=0.0,
-                intrusion_event_penalty=-3.0)}
-assert all(set(v) == set(REWARD_DEFAULTS) for v in REWARD_PRESETS.values())
-REWARD_HELP = dict(
-    drift_penalty="Per radian of drift, per step.",
-    time_penalty="Per second flown (delta of the flight_time metric).",
-    intrusion_penalty="Per second in intrusion.", restricted_penalty="Per second in a no-fly zone.",
-    sector_exit_penalty="Per second outside the sector.",
-    zone_entry_penalty="Once per entry into a no-fly zone.",
-    sector_exit_event_penalty="Once per exit from the sector.",
-    turn_change_penalty="Per unit of change of the turn action between two steps (give a negative value).",
-    goal_distance_penalty="Per second flown and per km of distance to the goal (distance after the step).",
-    heading_penalty="Per second flown, times (1 - cos psi); psi = angle between the heading and the bearing "
-                    "to the goal after the step.",
-    intrusion_event_penalty="Once per start of an intrusion (another aircraft comes within 5 NM).")
-
-
-def add_reward_args(p):
-    for k, v in REWARD_DEFAULTS.items():
-        p.add_argument("--" + k.replace("_", "-"), type=float, default=None,
-                       help=f"{REWARD_HELP[k]} Default: {v}, or the preset value.")
-    p.add_argument("--reward-preset", choices=["none"] + list(REWARD_PRESETS), default="none",
-                   help="A preset sets all reward weights. A weight flag that you give overrides the preset.")
-
-
 def check_reward(rw):
     """Hard constraint: every reward weight is zero or negative, so the reward of each step is <= 0."""
     bad = {k: v for k, v in rw.items() if v > 0.0}
@@ -155,14 +113,6 @@ V2_DEFAULTS = dict(action_map="rel", goal_offset_deg=90.0, cpa_margin_penalty=0.
                    skip_start_events=0, **MASK_DEFAULTS)
 
 
-def cat_prob_at(env_steps, start, end, ramp_steps):
-    """Random CaT schedule (2026-11-19): linear from start to end over ramp_steps env steps, then end."""
-    if ramp_steps <= 0:
-        return float(end)
-    f = min(1.0, max(0.0, env_steps / float(ramp_steps)))
-    return float(start + (end - start) * f)
-
-
 def v2_kwargs(c):
     """v2 options from a dict of run arguments (old checkpoints: the defaults)."""
     c = c if isinstance(c, dict) else vars(c)
@@ -171,8 +121,6 @@ def v2_kwargs(c):
         raise ValueError(f"action_map must be rel or goal, got {out['action_map']}")
     if out["cpa_margin_penalty"] > 0.0 or out["zone_margin_penalty"] > 0.0:
         raise ValueError("the margin penalties must be <= 0 (the reward has only negative terms)")
-    if out.get("mask_proj_penalty", 0.0) > 0.0 or out.get("mask_fallback_penalty", 0.0) > 0.0:
-        raise ValueError("mask_proj_penalty and mask_fallback_penalty must be <= 0")
     if out["timeout_penalty"] > 0.0:
         raise ValueError("timeout_penalty must be <= 0 (the reward has only negative terms)")
     if out["heading_mask"] and out["action_map"] != "goal":
@@ -208,14 +156,6 @@ def zone_margin_cost(g, buffer_km):
     return float(np.clip(1.0 - d / buffer_km, 0.0, 1.0)) if np.isfinite(d) else 0.0
 
 
-def reward_kwargs(args):
-    base = REWARD_PRESETS.get(getattr(args, "reward_preset", "none"), REWARD_DEFAULTS)
-    for k, v in base.items():                    # order: given flag, preset, default. The result goes into
-        if getattr(args, k) is None:             # args, so that the checkpoint holds the weights in use.
-            setattr(args, k, v)
-    return {k: getattr(args, k) for k in REWARD_DEFAULTS}
-
-
 class FlightEnv:
     """One interface for the single-agent and the multi-agent competition environment.
 
@@ -223,18 +163,11 @@ class FlightEnv:
     `agents` is the list of live aircraft ids after the call. `ids` is the fixed list of all ids.
     """
 
-    def __init__(self, setting="multi", n_agents=2, render_mode=None, env_kw=None, zone_margin_km=0.0, v2=None,
-                 cat_penalty=0.0, cat_seed=None, fast_metrics=False, **reward):
+    def __init__(self, setting="multi", n_agents=2, render_mode=None, env_kw=None, zone_margin_km=0.0, v2=None, **reward):
         """env_kw (2026-11-19): extra constructor arguments of the competition environment that the rules permit
         (action_frequency, d_heading, d_speed). zone_margin_km: the restricted areas in the geometry of the
         observation are grown by this margin (test-time option; the scored metrics use the real areas).
-        v2 (2026-11-19): see V2_DEFAULTS; None = the defaults (baseline behaviour).
-        cat_penalty (training only, single agent): < 0 ends the flight at the first avoidable violation (a new
-        intrusion that is not a start intrusion, a restricted-area entry, a sector exit) with this reward added.
-        0 = off. The scored metrics are not changed.
-        cat_prob (2026-11-19, set with set_cat_prob; default 1.0): probability that a violation ends the flight
-        (random CaT, after Chane-Sane et al. 2024, arXiv:2403.18765). 1.0 = always (no random draw, as before).
-        A violation that does not end the flight gets only the usual event penalties. cat_seed: seed of that draw."""
+        v2 (2026-11-19): see V2_DEFAULTS; None = the defaults (baseline behaviour)."""
         import bluesky_gym
         reward.pop("reach_reward", None)                 # key of older checkpoints; the waypoint reward is removed
         rw = check_reward({**REWARD_DEFAULTS, **reward})
@@ -249,13 +182,6 @@ class FlightEnv:
         self.v2 = v2_kwargs(v2 or {})
         if self.v2["skip_start_events"] and setting != "single":
             raise ValueError("skip_start_events: single agent only (the multi-agent environment has no start tracker)")
-        if cat_penalty > 0.0:
-            raise ValueError("cat_penalty must be <= 0 (the reward has only negative terms)")
-        if cat_penalty < 0.0 and setting != "single":
-            raise ValueError("cat_penalty: single agent only")
-        self.cat_penalty = float(cat_penalty)
-        self.cat_prob = 1.0
-        self._cat_rng = np.random.default_rng(cat_seed)
         self.zone_margin_km = float(zone_margin_km)
         self.setting = setting
         if setting == "single":
@@ -267,9 +193,6 @@ class FlightEnv:
         elif setting == "multi":
             from bluesky_zoo.competition_v0 import CompetitionZooEnv
             self.env = CompetitionZooEnv(n_agents=n_agents, render_mode=render_mode, **kw)
-            if fast_metrics:                           # training only (2026-11-20), see rl_tf/fast_metrics.py
-                from .fast_metrics import install
-                install(self.env)
             self.ids = list(self.env.possible_agents)
         else:
             raise ValueError("setting must be single or multi")
@@ -299,7 +222,6 @@ class FlightEnv:
         self._gaps = None                              # narrow passages of this scenario (mask_route_gap_km)
         self._claims, self._yield = {}, {}             # one-way rule (mask_route_oneway_km)
         self._ow_req, self._ow_fail = {}, set()        # one-way rule, role change (mask_oneway_swap)
-        self._wm_last, self._wm_prev, self._wm_qdr, self._wm_tgt, self._wm_dec = {}, {}, {}, {}, set()   # mask_wm
         self._add_geometry(obs)
         self.last_exec = None
         if self.extra_info:                            # start geometry: distance to the nearest real area (0 = inside)
@@ -330,18 +252,11 @@ class FlightEnv:
         inner, out = self.env.unwrapped, {}
         mask = bool(self.v2["heading_mask"])
         shadow = mask and bool(self.v2.get("mask_shadow", 0))    # shadow shield (2026-11-25): computes, does not act
-        self._free_prev = dict(getattr(self, "_free", {}))   # shares of the last decision (mask_trap_prio)
-        self._free = {}                                # free-heading share of this decision (mask_free_n)
         self._trap_step = getattr(self, "_trap_step", 0) + 1
         if mask:
             self.last_exec = {}
-            self._proj_cost, self._fb_cost = {}, {}
             self._fb2_spd = {}
         zero = os.environ.get("BLUESKY_TF_ZERO_POLICY", "0") == "1"   # ablation (2026-11-22): policy action 0
-        if self.v2.get("mask_wm"):                     # learned predictor: headings at the previous decision
-            self._wm_prev = dict(getattr(self, "_wm_last", {}))
-            self._wm_last = {str(c): float(h) for c, h in zip(bs.traf.id, bs.traf.hdg)}
-            self._wm_dec = set()
         order = list(actions)
         if mask and self.v2.get("mask_order", 0) and len(order) > 1:   # more constrained aircraft decide later
             order.sort(key=lambda k: -self._static_free_count(k))
@@ -377,9 +292,6 @@ class FlightEnv:
                 self._intent[self._ac_id(a)] = (float(bs.traf.hdg[idx]) + float(np.clip(_d, -_dh, _dh))) % 360.0
                 if int(self.v2.get("mask_intent", 0)) >= 2:   # the full commanded heading (the plan of this aircraft)
                     self._intent[self._ac_id(a)] = target % 360.0
-                if self.v2.get("mask_wm"):
-                    self._wm_tgt[self._ac_id(a)], self._wm_qdr[self._ac_id(a)] = target % 360.0, float(qdr) % 360.0
-                    self._wm_dec.add(self._ac_id(a))
                 delta = (target - float(bs.traf.hdg[idx]) + 180.0) % 360.0 - 180.0
                 act[0] = float(np.clip(delta / float(inner.d_heading), -1.0, 1.0))
                 spd_pol = float(act[1]) if len(act) > 1 else None
@@ -548,13 +460,6 @@ class FlightEnv:
                 if v2.get("mask_intent", 0) and self.setting != "single":   # intent sharing (2026-11-24)
                     intr["tracks"] = self._intent_tracks(idx, g, float(v2["mask_intr_horizon_s"]))
                     intr["fb_tracks"] = int(v2.get("mask_intent", 0)) >= 2
-                if v2.get("mask_wm") and self.setting != "single":       # learned predictor (2026-11-25)
-                    intr["tracks"] = self._wm_tracks(idx, g, float(v2["mask_intr_horizon_s"]))
-                    intr["fb_tracks"] = True
-            if int(v2.get("mask_free_n", 0)) > 0:      # trap target (2026-11-25): share of free test headings
-                from .heading_mask import free_share_arc
-                self._free[a] = free_share_arc(geo, goal_rel, G, v2["mask_dist_km"], tas, rate, goal_km, intr,
-                                               int(v2["mask_free_n"]))
             off = None
             hold_mode = int(v2.get("mask_hold", 0))
             sep_km = intr["sep_km"] if intr is not None else 0.0
@@ -618,25 +523,6 @@ class FlightEnv:
                         st0["obstick"] = st0.get("obstick", 0) + 1
                 if deadline and near_ok:
                     self._fb2_spd[a] = 1               # and the higher speed (a trap fallback sets its own speed)
-            jt = float(v2.get("mask_jepa_tie", 0.0))
-            rk = getattr(self, "jepa_risk", {}).get(str(self._ac_id(a))) if jt > 0.0 else None
-            if rk is not None and not ow_turn and not p1_set:   # JEPA tie-breaker (2026-11-26), see rl_tf/heading_mask.py
-                c_ = np.linspace(-G, G, len(rk))
-                s_, p_ = offset_check(geo, goal_rel, c_, v2["mask_dist_km"], tas, rate, goal_km, intr)
-                sc_ = np.asarray(rk, dtype=np.float64) + float(v2.get("mask_jepa_prog", 0.0)) * (1.0 - np.cos(np.deg2rad(c_)))
-                ok_ = s_ & (p_ >= sep_km) & (np.abs(c_) <= _hm.JEPA_TIE_MAX_DEG)
-                st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                st0["jdec"] = st0.get("jdec", 0) + 1
-                if ok_.any():
-                    rq_ = float(np.clip(req, -G, G))
-                    s_req = float(np.interp(rq_, c_, sc_))
-                    idx_ = np.flatnonzero(ok_)
-                    k_ = int(idx_[np.lexsort((np.abs(c_[idx_] - rq_), sc_[idx_]))[0]])   # lowest score, then nearest
-                    st0["jgap"] = st0.get("jgap", 0.0) + max(s_req - float(sc_[k_]), 0.0)
-                    if s_req - float(sc_[k_]) > jt and abs(float(c_[k_]) - rq_) > 1e-9:
-                        req = float(c_[k_])
-                        turn = req / G
-                        st0["jtie"] = st0.get("jtie", 0) + 1
             cy = float(v2.get("mask_cluster_yield", 0.0))
             if cy > 0.0 and intr is not None and self.setting != "single":   # early yield in a cluster (2026-11-26)
                 pos_c = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
@@ -689,10 +575,6 @@ class FlightEnv:
                     self._fb2_spd[a] = spd
                     st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
                     st0["spd"] = st0.get("spd", 0) + 1
-            if intr is not None and not fb and (v2.get("mask_critic") or v2.get("mask_explore", 0.0)
-                                                 or v2.get("mask_critic_log", 0)):
-                self._critic_step(a, geo, goal_rel, req, G, v2, goal_km, tas, rate, intr, proj, off)
-                off, proj = self._crit_off.get(a, (off, proj)) if proj else (off, proj)
             tight = int(v2.get("mask_tight", 0))
             t_off = None
             if fb and tight == 1:                      # trap: headings that keep a free turning circle (2026-11-25)
@@ -707,16 +589,7 @@ class FlightEnv:
                         and last.get(str(bs.traf.id[k]), -9) >= self._trap_step - 1
                         and float(np.hypot(pos_[m_, 0], pos_[m_, 1])) <= _hm.TRAP_PAIR_KM]
                 st0 = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                ts_ = getattr(self, "trap_score", None) if int(v2.get("mask_trap_prio", 0)) else None
-                ids_ = [str(bs.traf.id[k]) for k in [idx] + part]
-                if ts_ is not None and all(i_ in ts_ for i_ in ids_):   # learned priority: lower predicted free share
-                    fp_ = getattr(self, "_free_prev", {})
-                    sc_ = {k: (fp_.get(str(bs.traf.id[k]), 0.0) + ts_[str(bs.traf.id[k])], k) for k in [idx] + part}
-                    first = all(sc_[idx] < sc_[k] for k in part)
-                    if first != all(idx < k for k in part):
-                        st0["tflip"] = st0.get("tflip", 0) + 1
-                else:
-                    first = all(idx < k for k in part)
+                first = all(idx < k for k in part)
                 if part and first:                          # priority: keep the heading if it is statically free
                     dk_ = min(float(v2["mask_dist_km"]), float(goal_km))
                     pm_ = [m_ for m_, k in enumerate(others_) if k in part]     # the other aircraft must stay clear
@@ -783,8 +656,6 @@ class FlightEnv:
             edges = mask_geometry(zones, g["sector"], v2["mask_margin_km"], bool(v2["mask_sector"]))
             off, proj, fb = choose_offset(edges, goal_rel, req, cur_off, G, v2["mask_dist_km"], v2["mask_step_deg"],
                                           goal_km)
-        self._proj_cost[a] = abs(off - req) / G if proj else 0.0     # shield distillation cost of this decision
-        self._fb_cost[a] = 1.0 if (proj and fb) else 0.0              # trapped: no free heading
         st = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
         st["dec"] += 1
         if proj:
@@ -794,53 +665,8 @@ class FlightEnv:
         if proj and fb:                                # mask_trap_rules: this aircraft is in trap fallback now
             self._trap_last = getattr(self, "_trap_last", {})
             self._trap_last[str(self._ac_id(a))] = getattr(self, "_trap_step", 0)
-        ts = float(v2.get("mask_trap_share", -1.0))    # trap event (2026-11-25): fallback, or few free headings
-        if (proj and fb) or (ts >= 0.0 and getattr(self, "_free", {}).get(a, 1.0) <= ts):
-            st["trap"] = st.get("trap", 0) + 1
+            st["trap"] = st.get("trap", 0) + 1         # trap event of the flight
         return off / G if proj else float(turn)
-
-    def _critic_step(self, a, geo, goal_rel, req, G, v2, goal_km, tas, rate, intr, proj, off0):
-        """Learned safety critic (2026-11-24): rank the allowed headings when the request is blocked; log features."""
-        from .safety_critic import cand_features, Critic, _wrap
-        from .heading_mask import free_path, min_separation, ARC_FALLBACK_FACTOR
-        if not hasattr(self, "_crit_rng"):
-            self._crit_rng = np.random.default_rng(12345)
-            self._critic = Critic(v2["mask_critic"]) if v2.get("mask_critic") else None
-        self._crit_off = {}
-        off = off0 if proj else req
-        if proj:                                       # fix 2026-11-24: skip a free (only marginal) request
-            g1 = geo if geo is not None else ([], None)
-            dk = min(float(v2["mask_dist_km"]), float(goal_km))
-            if (free_path(g1, np.array([goal_rel + req]), tas, rate, dk)[0] >= dk
-                    and min_separation(np.array([goal_rel + req]), tas, rate, intr)[0] >= intr["sep_km"]):
-                proj = False
-        if proj:
-            dkm = min(float(v2["mask_dist_km"]), float(goal_km))
-            n = int(round(2.0 * G / float(v2["mask_step_deg"])))
-            cand = np.linspace(-G, G, n + 1)
-            g0 = geo if geo is not None else ([], None)
-            ok = free_path(g0, goal_rel + cand, tas, rate, ARC_FALLBACK_FACTOR * dkm) >= dkm
-            ok &= min_separation(goal_rel + cand, tas, rate, intr) >= intr["sep_km"]
-            idx = np.flatnonzero(ok)
-            if len(idx):
-                k = None
-                if v2.get("mask_explore", 0.0) and self._crit_rng.random() < float(v2["mask_explore"]):
-                    k = int(self._crit_rng.choice(idx))
-                elif self._critic is not None:
-                    Fc = cand_features(geo, goal_rel, cand[idx], req, G, v2["mask_dist_km"], goal_km, tas, rate, intr)
-                    r = self._critic.risk(Fc) + self._critic.alpha * np.abs(_wrap(cand[idx] - req)) / 180.0
-                    k = int(idx[int(np.argmin(r))])
-                if k is not None:
-                    off = float(cand[k])
-                    self._crit_off[a] = (off, True)
-                    st = self._mask_stats.setdefault(a, dict(dec=0, proj=0, angle=0.0, fb=0))
-                    st["crit"] = st.get("crit", 0) + 1
-        if v2.get("mask_critic_log", 0):
-            f = cand_features(geo, goal_rel, [off], req, G, v2["mask_dist_km"], goal_km, tas, rate,
-                              intr)[0]
-            if not hasattr(self, "_critic_log"):
-                self._critic_log = []
-            self._critic_log.append((a, getattr(self, "_cur_step", -1), f, float(proj)))
 
     def _intent_tracks(self, idx, g, horizon_s):
         """Predicted tracks (own frame of aircraft idx, km) of the other aircraft, [M, P, 2] at t = ARC_DT_S * (1..P):
@@ -1174,56 +1000,6 @@ class FlightEnv:
         self._goal_fix[a] = fx
         return fx
 
-    def _wm_tracks(self, idx, g, horizon_s):
-        """Predicted tracks [M, P, 2] (own frame of aircraft idx, km, at t = ARC_DT_S * (1..P)) of the other aircraft from
-        the learned predictor (mask_wm, rl_tf/wm_pred.py). Same order as g["aircraft"]."""
-        import bluesky as bs
-        from .wm_pred import features, Predictor
-        if getattr(self, "_wm", None) is None:
-            self._wm = Predictor(self.v2["mask_wm"])
-        P = int(np.ceil(horizon_s / _hm.ARC_DT_S))
-        t = _hm.ARC_DT_S * np.arange(1, P + 1)
-        n = bs.traf.ntraf
-        ids = [str(c) for c in bs.traf.id]
-        lat0, lon0, h0 = float(bs.traf.lat[idx]), float(bs.traf.lon[idx]), np.deg2rad(float(bs.traf.hdg[idx]))
-        ne = to_own_frame(bs.traf.lat, bs.traf.lon, lat0, lon0, 0.0).reshape(-1, 2)      # (north, east) km
-        xy = np.stack([ne[:, 1], ne[:, 0]], axis=1)
-        hdg, gs = np.asarray(bs.traf.hdg, dtype=np.float64), np.asarray(bs.traf.gs, dtype=np.float64)
-        prev = np.array([self._wm_prev.get(c, np.nan) for c in ids])
-        tgt = np.array([self._wm_tgt.get(c, np.nan) for c in ids])
-        qdr = np.array([self._wm_qdr.get(c, np.nan) for c in ids])
-        dec = np.array([1.0 if c in self._wm_dec else 0.0 for c in ids])
-        gl = np.array([self.env.unwrapped._goal[c] for c in ids], dtype=np.float64)
-        gne = to_own_frame(gl[:, 0], gl[:, 1], lat0, lon0, 0.0).reshape(-1, 2)
-        goals = np.stack([gne[:, 1], gne[:, 0]], axis=1)
-        others = [k for k in range(n) if k != idx]
-        pos = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
-        out = np.zeros((len(others), P, 2))
-        if not others:
-            return out
-        alive = np.ones(n, dtype=bool)
-        Z = np.stack([features(xy, hdg, gs, alive, prev, tgt, qdr, dec, goals, k, idx) for k in others])
-        D = self._wm.displacement(Z, gs[others])       # [M, H, 2] forward / right of each aircraft, km
-        H = D.shape[1]
-        tk = 10.0 * np.arange(0, H + 1)
-        for m, k in enumerate(others):
-            hk = np.deg2rad(hdg[k])
-            east = D[m, :, 0] * np.sin(hk) + D[m, :, 1] * np.cos(hk)
-            north = D[m, :, 0] * np.cos(hk) - D[m, :, 1] * np.sin(hk)
-            xk = np.concatenate([[0.0], east * np.sin(h0) + north * np.cos(h0)])       # own frame: x nose, y starboard
-            yk = np.concatenate([[0.0], east * np.cos(h0) - north * np.sin(h0)])
-            x, y = np.interp(t, tk, xk), np.interp(t, tk, yk)
-            late = t > tk[-1]                          # beyond the predictor: straight line with its last step
-            if late.any():
-                x[late] = xk[-1] + (xk[-1] - xk[-2]) * (t[late] - tk[-1]) / 10.0
-                y[late] = yk[-1] + (yk[-1] - yk[-2]) * (t[late] - tk[-1]) / 10.0
-            out[m, :, 0], out[m, :, 1] = pos[m, 0] + x, pos[m, 1] + y
-            gk = np.array([goals[k, 0] * np.sin(h0) + goals[k, 1] * np.cos(h0), goals[k, 0] * np.cos(h0) - goals[k, 1] * np.sin(h0)])
-            hit = np.hypot(out[m, :, 0] - gk[0], out[m, :, 1] - gk[1]) < _hm.CAP_KM
-            if hit.any():                              # the aircraft is deleted when it reaches its goal
-                out[m, int(hit.argmax()):, :] = 1.0e6
-        return out
-
     def _true_zones(self, a):
         """The real restricted areas in the own frame (the observation may show them grown by zone_margin_km)."""
         import bluesky as bs
@@ -1245,18 +1021,6 @@ class FlightEnv:
         self._add_geometry(obs)
         self._route_obs(obs)
         v2 = self.v2
-        if self.cat_penalty < 0.0:                     # constraints as terminations (training only)
-            i, cp = infos["own"], self._cat_prev
-            now = dict(intr=float(i["intrusion_events_no_start"]), zone=float(i["restricted_area_events"]),
-                       exit=float(i["sector_exit_events"]))
-            hit = any(now[k] > cp[k] for k in now)
-            self._cat_prev = now
-            if hit and self.cat_prob < 1.0:            # random CaT: no draw at cat_prob 1.0 (behaviour as before)
-                hit = bool(self._cat_rng.random() < self.cat_prob)
-            if hit and not (term["own"] or trunc["own"]):
-                term = {"own": True}
-                self.agents = []
-            infos["own"] = {**i, "cat_end": 1.0 if hit else 0.0}
         rw, out_rew = self.rw, {}
         for a in obs:
             i, p = infos[a], self._prev[a]
@@ -1280,27 +1044,14 @@ class FlightEnv:
                           + rw["sector_exit_event_penalty"] * (ext - p["exit"])
                           + rw["intrusion_event_penalty"] * (intr - p["intr"])
                           + rw["turn_change_penalty"] * abs(turn - p["turn"]))
-            if v2.get("mask_route_off_penalty", 0.0) < 0.0:   # no progress while the route is off (2026-11-25)
-                gr = self._geom[a].get("goal_real", self._geom[a]["goal"])
-                d_now = float(np.hypot(gr[0], gr[1]))
-                if self._route_stats.get(a, {}).get("off") and "gd" in p and t > p["t"]:
-                    prog = min(max((p["gd"] - d_now) / (ROUTE_OFF_SPEED_KMS * (t - p["t"])), 0.0), 1.0)
-                    out_rew[a] += v2["mask_route_off_penalty"] * (t - p["t"]) * (1.0 - prog)
-                p["gd"] = d_now
             if v2["cpa_margin_penalty"] < 0.0:
                 out_rew[a] += v2["cpa_margin_penalty"] * (t - p["t"]) * cpa_margin_cost(
                     obs[a][GEOM_KEY], v2["cpa_margin_nm"] * NM2KM, v2["cpa_horizon_s"])
             if v2["zone_margin_penalty"] < 0.0:
                 out_rew[a] += v2["zone_margin_penalty"] * (t - p["t"]) * zone_margin_cost(
                     obs[a][GEOM_KEY], v2["zone_buffer_km"])
-            if self.cat_penalty < 0.0 and infos[a].get("cat_end"):
-                out_rew[a] += self.cat_penalty
             if v2["timeout_penalty"] < 0.0 and trunc[a] and not term[a] and float(i["waypoint_reached"]) < 1.0:
                 out_rew[a] += v2["timeout_penalty"]
-            if v2.get("mask_proj_penalty", 0.0) < 0.0:     # shield distillation (2026-11-22)
-                out_rew[a] += v2["mask_proj_penalty"] * getattr(self, "_proj_cost", {}).get(a, 0.0)
-            if v2.get("mask_fallback_penalty", 0.0) < 0.0:  # trap penalty (2026-11-22)
-                out_rew[a] += v2["mask_fallback_penalty"] * getattr(self, "_fb_cost", {}).get(a, 0.0)
             p.update(t=t, zone=zone, exit=ext, turn=turn, intr=intr)
         if self.extra_info:
             for a in obs:
@@ -1315,7 +1066,7 @@ class FlightEnv:
                             "mask_angle_sum_deg": float(st["angle"]), "mask_fallbacks": float(st["fb"]),
                             "mask_speed_changes": float(st.get("spd", 0)), "trap_events": float(st.get("trap", 0)),
                             "trap_keep": float(st.get("tkeep", 0)), "trap_yield": float(st.get("tyield", 0)),
-                            "trap_area": float(st.get("tarea", 0)), "trap_flip": float(st.get("tflip", 0))}
+                            "trap_area": float(st.get("tarea", 0))}
                 if v2.get("mask_orbit_break", 0) or v2.get("mask_cluster_yield", 0.0) or v2.get("mask_trap_hold", 0.0):
                     infos[a].update(orbit_breaks=float(st.get("obreak", 0)), orbit_route_on=float(st.get("obroute", 0)),
                                     orbit_sticky=float(st.get("obstick", 0)),
@@ -1326,11 +1077,6 @@ class FlightEnv:
                     fx_ = self._goal_fix.get(a, {})
                     infos[a].update(area_cross=float(bool(fx_.get("crossed"))),
                                     goal_rescue=float(bool(fx_.get("crossed") and fx_.get("rescue"))))
-        if self.v2["heading_mask"] and self.v2.get("mask_jepa_tie", 0.0):   # JEPA tie-breaker counts (not scored)
-            for a in obs:
-                st = self._mask_stats.get(a, {})
-                infos[a].update(jepa_decisions=float(st.get("jdec", 0)), jepa_ties=float(st.get("jtie", 0)),
-                                jepa_gap_sum=float(st.get("jgap", 0.0)))
         if self.v2.get("mask_route", 0):              # route statistics of the flight so far (not scored)
             for a in obs:
                 rs = self._route_stats.get(a, {})
@@ -1339,22 +1085,6 @@ class FlightEnv:
                             "route_n_off": float(rs.get("n_off", 0)), "route_n_esc": float(rs.get("n_esc", 0)),
                             **{f"route_why_{k}": float(v) for k, v in rs.get("why", {}).items()}}
         return obs, out_rew, {a: bool(term[a]) for a in obs}, {a: bool(trunc[a]) for a in obs}, infos
-
-    def set_cat_prob(self, p):
-        """Random CaT (2026-11-19): probability in (0, 1] that a violation ends the flight, from the next step on."""
-        if not 0.0 < float(p) <= 1.0:
-            raise ValueError("cat_prob must be in (0, 1]")
-        self.cat_prob = float(p)
-
-    def set_density(self, n_intruders, n_obstacles):
-        """Curriculum (2026-11-13): the scenario generator makes n_intruders other aircraft and n_obstacles restricted
-        areas from the next reset on. The generator reads both counts at each reset (core/scenario.py). The size of
-        the observation of the environment does not change: absent objects are empty rows. The competition values
-        are 10 and 5 (the constructor defaults)."""
-        gen = getattr(self.env.unwrapped, "scenario_generator", None)
-        if gen is None:
-            raise ValueError("this environment has no scenario_generator; curriculum is not possible")
-        gen.n_intruders, gen.n_obstacles = int(n_intruders), int(n_obstacles)
 
     def _ac_id(self, a):
         return self.env.unwrapped.agent if self.setting == "single" else a
@@ -1452,37 +1182,6 @@ class FlightEnv:
     def render(self):
         return self.env.render()
 
-    # Ray colours per hit type (no-fly zone, sector boundary, other aircraft, own goal) and for "no hit in range".
-    RAY_COLORS = [(220, 40, 40), (30, 150, 30), (255, 140, 0), (255, 255, 255)]
-    RAY_MISS = (150, 150, 150)
-
-    def render_rays(self, obs, lidar, ray_step=2):
-        """Frame with the lidar rays of each live aircraft drawn on the scene (as in navigation-mappo-rl).
-        A ray ends at its nearest hit (colour of the hit type) or at the lidar range (grey).
-        ray_step: draw every n-th ray, so that the GIF stays readable."""
-        from PIL import Image, ImageDraw
-        frame = self.render()
-        inner = self.env.unwrapped
-        img = Image.fromarray(frame)
-        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(layer)
-        for a in self.agents:
-            if a not in obs:
-                continue
-            g = obs[a][GEOM_KEY]
-            x0, y0 = inner.projection.project(g["own_lat"], g["own_lon"])
-            t, kind = lidar.nearest(obs[a])
-            for r in range(0, lidar.n_rays, ray_step):
-                hit = kind[r] >= 0
-                length = t[r] if hit else lidar.max_range
-                # ray angle: 0 = nose, positive = starboard = clockwise, as the aviation heading
-                dx, dy = inner.projection.direction(g["own_hdg"] + lidar.angles_deg[r], length)
-                col = self.RAY_COLORS[kind[r]] if hit else self.RAY_MISS
-                draw.line([(x0, y0), (x0 + dx, y0 + dy)], fill=col + ((200,) if hit else (110,)), width=1)
-                if hit:
-                    draw.ellipse([x0 + dx - 2, y0 + dy - 2, x0 + dx + 2, y0 + dy + 2], fill=col + (255,))
-        return np.asarray(Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB"))
-
     def close(self):
         self.env.close()
 
@@ -1534,25 +1233,11 @@ class ObsBuilder:
         return (np.concatenate(state), np.concatenate([f[1] for f in self.frames], axis=0))
 
 
-def lidar_cfg_from_args(args):
-    """Lidar and token settings from the flags of scripts.train (also used by the JEPA scripts)."""
-    return dict(n_rays=args.n_rays, fov_deg=args.fov_deg, max_range_km=args.max_range_km,
-                zone_flag=bool(args.zone_flag), speed=bool(args.lidar_speed), ac_tokens=args.ac_tokens,
-                zone_tokens=args.zone_tokens, act_tokens=args.act_tokens,
-                edge_tokens=args.edge_tokens, ac_cpa=args.ac_cpa, map_px=args.map_px, map_range_km=args.map_range_km,
-                route_token=getattr(args, "route_token", 0))
-
-
 def obs_dims(lidar_cfg, history):
     tok = {k: int(lidar_cfg.get(k, 0)) for k in ["ac_tokens", "zone_tokens", "act_tokens", "edge_tokens", "ac_cpa",
                                                  "map_px", "route_token"]}   # values at the end of the state
     return dict(state_dim=state_dim(lidar_cfg.get("zone_flag", True)) * history + extra_dim(**tok), **tok,
                 lidar_ch=(N_CHANNELS + int(bool(lidar_cfg.get("speed", False)))) * history, n_rays=lidar_cfg["n_rays"])
-
-
-def potential(obs, time_penalty, speed):
-    """Shaping potential: time penalty times the estimated seconds to the waypoint at `speed` m/s."""
-    return time_penalty * float(np.asarray(obs["waypoint_distance"]).reshape(-1)[0]) * DIST_NORM_KM * 1000.0 / speed
 
 
 def metrics_row(info, ep_return):
@@ -1571,367 +1256,22 @@ def metrics_row(info, ep_return):
     return row
 
 
-def controller(obs, gain=1.0):
-    """Scripted baseline: turn against the drift, no speed change. Gain 1 gives no oscillation."""
-    return np.array([np.clip(-gain * float(obs["sin_drift"][0]), -1.0, 1.0), 0.0], dtype=np.float32)
-
-
-def rollout_episode(env, policy_fn, seed, lidar, history, render=False, max_steps=400, rays=True, on_step=None):
-    """One episode. policy_fn(raw obs by id, (state, lidar) by id) -> action by id.
-    rays: draw the lidar rays on the frames (render only).
-    on_step: called with no argument after the reset and after every step (for example to record tracks).
-    Returns (metric rows by id, frames, turn actions by id)."""
+def rollout_episode(env, policy_fn, seed, lidar, history, max_steps=400):
+    """One episode. policy_fn(raw obs by id, (state, lidar) by id) -> action by id. Returns the metric rows by id."""
     obs = env.reset(seed=seed)
     builders = {a: ObsBuilder(lidar, history) for a in obs}
     for a in obs:
         builders[a].reset(obs[a])
-    grab = (lambda o: env.render_rays(o, lidar)) if rays else (lambda o: env.render())
-    frames = [grab(obs)] if render else []
-    if on_step is not None:
-        on_step()
-    ret, turns, rows, steps = {a: 0.0 for a in obs}, {a: [] for a in obs}, {}, 0
+    ret, rows, steps = {a: 0.0 for a in obs}, {}, 0
     while env.agents and steps < max_steps:
         live = list(env.agents)
         acts = policy_fn({a: obs[a] for a in live}, {a: builders[a].get() for a in live})
         obs, rew, term, trunc, infos = env.step(acts)
         steps += 1
-        if render:
-            frames.append(grab(obs))
-        if on_step is not None:
-            on_step()
         done_acts = getattr(env, "last_exec", None) or acts     # heading mask on: the executed actions
         for a in live:
             ret[a] += rew[a]
-            turns[a].append(float(done_acts[a][0]))
             builders[a].push(obs[a], done_acts[a])
             if term[a] or trunc[a]:
                 rows[a] = metrics_row(infos[a], ret[a])
-    return rows, frames, turns
-
-
-def turn_stats(turns):
-    """Mean absolute turn (degrees per step at 45 degrees per unit) and the share of sign flips."""
-    t = np.asarray(turns, dtype=np.float64)
-    s = np.sign(t[np.abs(t) > 1e-3])
-    flips = float((s[1:] != s[:-1]).mean()) if len(s) > 1 else 0.0
-    return {"mean_abs_turn_deg": float(np.abs(t).mean() * 45.0) if len(t) else 0.0, "turn_sign_flip_rate": flips}
-
-
-# ------------------------------------------------------------------ pool of environment processes
-def _episode_seed(cfg, worker, episode):
-    """Scenario seed of a new training flight. narrow (default, as before): 10 000 seeds per worker; a long run
-    (more than 10 000 flights per worker) then flies the seeds of the next worker again. wide (2026-11-20, long
-    runs): 1 000 000 seeds per worker and 100 000 000 per run seed (run seed <= 20, workers <= 100)."""
-    if cfg["reset_seed"] is not None:
-        return cfg["reset_seed"]
-    if cfg.get("seed_layout", "narrow") == "wide":
-        return 1000 + cfg["seed"] * 100_000_000 + worker * 1_000_000 + episode
-    return 1000 + cfg["seed"] * 1_000_000 + worker * 10_000 + episode
-
-
-def clean_flight(info):
-    """Clean as in the leaderboard: goal reached, no intrusion, no restricted-area entry, no sector exit."""
-    return (float(info["waypoint_reached"]) >= 1.0 and float(info["intrusion_events"]) == 0.0
-            and float(info["restricted_area_events"]) == 0.0 and float(info["sector_exit_events"]) == 0.0
-            and not info.get("cat_end"))
-
-
-def _replay_update(pool, seed, info, was_replay, cfg):
-    """Pool update after a flight. A start intrusion alone is not a failure to replay (not avoidable)."""
-    i = dict(info)
-    i["intrusion_events"] = i.get("intrusion_events_no_start", i["intrusion_events"])
-    if clean_flight(i):
-        pool.pop(seed, None)
-        return
-    if was_replay:
-        if pool.get(seed, 0) >= int(cfg.get("replay_max", 3)):
-            pool.pop(seed, None)
-        return
-    pool[seed] = 0
-    while len(pool) > int(cfg.get("replay_cap", 256)):
-        pool.pop(next(iter(pool)))
-
-
-def _worker(conn, cfg, worker):
-    import contextlib
-    import io
-    from .common import step_costs
-    with contextlib.redirect_stdout(io.StringIO()):          # BlueSky start-up text
-        env = FlightEnv(cfg["setting"], cfg["n_agents"], v2=cfg.get("v2"), cat_penalty=cfg.get("cat_penalty", 0.0),
-                        cat_seed=cfg["seed"] * 1000 + worker + 13, fast_metrics=cfg.get("fast_metrics", False),
-                        **cfg["reward"])
-    lidar, K = Lidar(**cfg["lidar"]), cfg["history"]
-    ids = env.ids
-    N, dims = len(ids), obs_dims(cfg["lidar"], cfg["history"])
-    st = {"obs": None, "builders": None, "ret": None, "episode": 0, "started": False}
-    cost_keys = list(cfg.get("cost_keys", []))     # Lagrangian constraints (2026-11-13); empty = off
-    C = len(cost_keys)
-
-    def phi(o):
-        return potential(o, cfg["reward"]["time_penalty"], cfg["shaping_speed"]) if cfg["shaping"] else 0.0
-
-    # Failure replay (2026-11-19, single agent): the seeds of failed flights go into a pool of this worker; a share
-    # replay_frac of the resets flies a pool seed again. A seed leaves the pool after a clean flight or replay_max
-    # replays (unavoidable failures). New seeds keep the baseline sequence (the counter moves on new seeds only).
-    replay_frac = float(cfg.get("replay_frac", 0.0))
-    if replay_frac > 0.0:
-        rrng = np.random.default_rng(cfg["seed"] * 1000 + worker + 7)
-        pool = {}                                   # seed -> replays so far (insertion order = age)
-        st.update(seed=None, replay=False)
-    ws = (cfg.get("worker_state") or {}).get(worker)    # resume (2026-11-20): seed counter and replay pool
-    if ws:
-        st["episode"] = int(ws["episode"])
-        if replay_frac > 0.0 and ws.get("pool"):
-            pool.update({int(k): int(v) for k, v in ws["pool"].items()})
-
-    hard = None                                    # hard start states (2026-11-25): saved states of the scenario
-    if cfg.get("hard_pool") and cfg.get("hard_frac", 0.0) > 0.0:      # generator (claude_tools/jepa_hard_pool.py)
-        import pickle
-        with open(cfg["hard_pool"], "rb") as fh:
-            hard = pickle.load(fh)["states"]
-        hrng = np.random.default_rng(777 + 1000 * cfg["seed"] + worker)
-
-    def do_reset():
-        st["hard"] = False
-        if hard is not None and env.env.unwrapped._np_random is not None and hrng.random() < cfg["hard_frac"]:
-            env.env.unwrapped._np_random.bit_generator.state = hard[int(hrng.integers(len(hard)))]
-            seed = None                                # the next scenario comes from the saved state
-            st["hard"] = True
-            if replay_frac > 0.0:
-                st.update(seed=None, replay=False)
-        elif replay_frac > 0.0 and pool and rrng.random() < replay_frac:
-            seed = list(pool)[int(rrng.integers(len(pool)))]
-            pool[seed] += 1
-            st.update(seed=seed, replay=True)
-        else:
-            seed = _episode_seed(cfg, worker, st["episode"])
-            st["episode"] += 1
-            if replay_frac > 0.0:
-                st.update(seed=seed, replay=False)
-        st["obs"] = env.reset(seed=seed)
-        st["builders"] = {a: ObsBuilder(lidar, K) for a in st["obs"]}
-        for a in st["obs"]:
-            st["builders"][a].reset(st["obs"][a])
-        st["ret"] = {a: 0.0 for a in ids}
-        st["cprev"] = {a: np.zeros(C) for a in ids}   # cumulative constraint metrics of the flight so far
-        st["cs"] = {}                                  # callsign numbers of the flight (world-model loss)
-        st["evprev"] = {}                              # cumulative event counts of the flight (violation heads)
-
-    nb_on = bool(cfg.get("nb_ids", False))          # world-model loss (2026-11-25): aircraft index of each row
-    free_on = bool(env.v2.get("heading_mask", 0)) and int(env.v2.get("mask_free_n", 0)) > 0
-    ev_keys = list(cfg.get("ev_keys") or [])        # violation heads (2026-11-26): event metrics sent at each step
-    gd_on = bool(cfg.get("gd_on", False))           # no-progress head (2026-11-26): progress measure of each decision
-    trk_on = bool(cfg.get("trk_on", False))         # turn head (2026-11-26): track angle of the aircraft of each row
-
-    def aircraft_row_ids(lidar, obs):               # as rl_tf.world_model.aircraft_row_ids (no torch in the worker)
-        g = obs[GEOM_KEY]
-        cs = g.get("aircraft_ids")
-        ac = np.asarray(g["aircraft"], dtype=np.float64).reshape(-1, 2)
-        if not lidar.ac_tokens or cs is None or not len(ac):
-            return []
-        dist = np.linalg.norm(ac, axis=1)
-        order = np.argsort(dist, kind="stable")
-        order = order[dist[order] <= lidar.max_range + lidar.ac_radius][:lidar.ac_tokens]
-        return [cs[i] for i in order]
-
-    def pack(agents):
-        state = np.zeros((N, dims["state_dim"]), dtype=np.float32)
-        lid = np.zeros((N, dims["lidar_ch"], dims["n_rays"]), dtype=np.float32)
-        alive = np.zeros(N, dtype=bool)
-        nb = np.full((N, dims.get("ac_tokens", 0)), -1, dtype=np.int16) if nb_on else None
-        trk = np.full((N, dims.get("ac_tokens", 0)), -1000.0, dtype=np.float32) if (nb_on and trk_on) else None
-        for a in agents:
-            i = ids.index(a)
-            state[i], lid[i] = st["builders"][a].get()
-            alive[i] = True
-            if nb_on:                               # same observation as the newest frame of the builder
-                cs = st.setdefault("cs", {})        # scripted aircraft (single agent): 100 + order of first sight
-                rows_ = aircraft_row_ids(lidar, st["obs"][a])
-                r = [ids.index(c) if c in ids else 100 + cs.setdefault(c, len(cs)) for c in rows_]
-                nb[i, :len(r)] = r
-                if trk is not None:                 # direction of the velocity of each row aircraft (as observed)
-                    import bluesky as bs
-                    for j_, c in enumerate(rows_):
-                        k_ = bs.traf.id2idx(c)
-                        if k_ >= 0:
-                            trk[i, j_] = float(bs.traf.trk[k_])
-        if trk is not None:
-            return (state, lid, alive, nb, trk)
-        return (state, lid, alive, nb) if nb_on else (state, lid, alive)
-
-    try:
-        while True:
-            cmd, data = conn.recv()
-            if cmd == "ids":
-                conn.send(ids)
-            elif cmd == "reset":
-                # The reference resets at the start of every rollout. Aircraft still flying are cut (not logged).
-                cut = len(env.agents) if st["started"] else 0
-                do_reset()
-                st["started"] = True
-                conn.send((pack(env.agents), cut))
-            elif cmd == "step":
-                # black_death semantics of the reference: a finished aircraft gets its terminal observation
-                # once, then a zero observation and reward 0. The done flag is set only when the whole
-                # environment ends (all aircraft finished or time limit), for every aircraft.
-                live = list(env.agents)
-                acts = {a: np.asarray(data[ids.index(a)], dtype=np.float32) for a in live}
-                if gd_on:                              # goal distance (km) at this decision, before the step
-                    gdm = np.full(N, -1.0, np.float32)
-                    for a in live:
-                        gr_ = env._geom[a].get("goal_real", env._geom[a]["goal"])
-                        gdm[ids.index(a)] = float(np.hypot(gr_[0], gr_[1]))
-                nobs, rew, te, tr, infos = env.step(acts)
-                if gd_on and env.v2.get("mask_route", 0):   # route in use: the value of the progress guard (remaining
-                    for a in live:                         # route length while the route is on, else goal distance)
-                        h_ = env._route_stats.get(a, {}).get("hist")
-                        if h_:
-                            gdm[ids.index(a)] = float(h_[-1]) * NM2KM
-                has_exec = env.last_exec is not None    # heading mask on (env.reset below clears last_exec)
-                if has_exec:                      # history and learner get the executed actions
-                    ex_all = np.asarray(data, dtype=np.float32).copy()
-                    proj = np.zeros(N, dtype=bool)
-                    for a in live:
-                        i = ids.index(a)
-                        proj[i] = float(env.last_exec[a][0]) != float(acts[a][0])
-                        ex_all[i] = env.last_exec[a]
-                        acts[a] = env.last_exec[a]
-                r, p, pn = np.zeros(N, np.float32), np.zeros(N, np.float32), np.zeros(N, np.float32)
-                episodes = []
-                cost = np.zeros((N, C), np.float32)
-                for a in live:
-                    i = ids.index(a)
-                    if C:
-                        cost[i], st["cprev"][a] = step_costs(infos[a], st["cprev"][a], cost_keys)
-                    r[i], p[i] = rew[a], phi(st["obs"][a])
-                    pn[i] = 0.0 if te[a] else phi(nobs[a])
-                    st["ret"][a] += rew[a]
-                    st["builders"][a].push(nobs[a], acts[a])
-                    if te[a] or tr[a]:
-                        row = metrics_row(infos[a], st["ret"][a])
-                        if "cat_end" in infos[a]:
-                            row["cat_end"] = float(infos[a]["cat_end"])
-                        if hard is not None:
-                            row["hard"] = float(st["hard"])
-                        if replay_frac > 0.0:
-                            row["replay"] = float(st["replay"])
-                            _replay_update(pool, st["seed"], infos[a], st["replay"], cfg)
-                        episodes.append(row)
-                st["obs"] = nobs
-                done = not env.agents
-                if done:
-                    do_reset()
-                    cur = pack(env.agents)
-                else:
-                    cur = pack(live)          # terminal observation of an aircraft that finished at this step
-                msg = dict(cur=cur, rew=r, phi=p, phi_next=pn, done=np.full(N, done), episodes=episodes)
-                if has_exec:
-                    msg["exec"], msg["proj"] = ex_all, proj
-                if ev_keys:                            # new events of this step per aircraft (violation heads)
-                    evm = np.zeros((N, len(ev_keys)), np.float32)
-                    for a in live:
-                        evm[ids.index(a)], st["evprev"][a] = step_costs(infos[a], st["evprev"].get(a, np.zeros(len(ev_keys))), ev_keys)
-                    msg["ev"] = evm
-                if gd_on:
-                    msg["gd"] = gdm
-                if free_on:                            # share of free headings at the decision of this step (-1 = none)
-                    fr = np.full(N, -1.0, np.float32)
-                    for a in live:
-                        fr[ids.index(a)] = getattr(env, "_free", {}).get(a, -1.0)
-                    msg["free"] = fr
-                if C:
-                    msg["cost"] = cost
-                conn.send(msg)
-            elif cmd == "cat_prob":               # random CaT: effective from the next step
-                env.set_cat_prob(data)
-                conn.send(True)
-            elif cmd == "density":                # curriculum: effective from the next reset
-                env.set_density(*data)
-                conn.send(True)
-            elif cmd == "snapshot":               # resume state of this worker (2026-11-20)
-                conn.send({"episode": st["episode"], "pool": dict(pool) if replay_frac > 0.0 else None})
-            elif cmd == "close":
-                env.close()
-                conn.close()
-                return
-    except (EOFError, KeyboardInterrupt):
-        pass
-
-
-class VecEnv:
-    """E environment processes, stepped in lock-step. Arrays have the shape [E, N, ...]."""
-
-    def __init__(self, cfg, n_envs):
-        ctx = mp.get_context("spawn")
-        self.conns, self.procs = [], []
-        for w in range(n_envs):
-            parent, child = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(child, cfg, w), daemon=True)
-            p.start()
-            child.close()
-            self.conns.append(parent)
-            self.procs.append(p)
-        self.conns[0].send(("ids", None))
-        self.ids = self.conns[0].recv()
-        self.n_envs, self.n_agents = n_envs, len(self.ids)
-
-    @staticmethod
-    def _stack(packs):
-        return tuple(np.stack(x) for x in zip(*packs))
-
-    def reset(self):
-        """Returns (state, lidar, alive) and the count of aircraft-episodes cut by this reset."""
-        for c in self.conns:
-            c.send(("reset", None))
-        res = [c.recv() for c in self.conns]
-        return self._stack([r[0] for r in res]), sum(r[1] for r in res)
-
-    def step(self, actions):
-        """actions [E, N, 2] -> dict of arrays [E, N, ...] and the list of finished episodes."""
-        for c, a in zip(self.conns, actions):
-            c.send(("step", a))
-        res = [c.recv() for c in self.conns]
-        out = {k: np.stack([r[k] for r in res]) for k in ["rew", "phi", "phi_next", "done"]}
-        out["cur"] = self._stack([r["cur"] for r in res])
-        out["episodes"] = [e for r in res for e in r["episodes"]]
-        if "cost" in res[0]:                           # Lagrangian: [E, N, C] cost of this step
-            out["cost"] = np.stack([r["cost"] for r in res])
-        if "ev" in res[0]:                             # violation heads: new events [E, N, 3]
-            out["ev"] = np.stack([r["ev"] for r in res])
-        if "gd" in res[0]:                             # no-progress head: progress measure [E, N]
-            out["gd"] = np.stack([r["gd"] for r in res])
-        if "free" in res[0]:                           # trap target: free-heading share [E, N]
-            out["free"] = np.stack([r["free"] for r in res])
-        if "exec" in res[0]:                           # heading mask: executed actions [E, N, 2], projected [E, N]
-            out["exec"], out["proj"] = np.stack([r["exec"] for r in res]), np.stack([r["proj"] for r in res])
-        return out
-
-    def set_cat_prob(self, p):
-        """Random CaT: all workers use the new probability from their next step on."""
-        for c in self.conns:
-            c.send(("cat_prob", float(p)))
-        for c in self.conns:
-            c.recv()
-
-    def set_density(self, n_intruders, n_obstacles):
-        """Curriculum: all workers use the new counts from their next reset on."""
-        for c in self.conns:
-            c.send(("density", (n_intruders, n_obstacles)))
-        for c in self.conns:
-            c.recv()
-
-    def snapshot(self):
-        """Resume state of the workers {worker: {"episode", "pool"}} (2026-11-20). The random generators of the
-        workers are not saved, so a resumed run is not bit-identical to a run without a stop."""
-        for c in self.conns:
-            c.send(("snapshot", None))
-        return {w: c.recv() for w, c in enumerate(self.conns)}
-
-    def close(self):
-        for c in self.conns:
-            try:
-                c.send(("close", None))
-            except (BrokenPipeError, OSError):
-                pass
-        for p in self.procs:
-            p.join(timeout=10)
+    return rows
